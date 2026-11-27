@@ -192,6 +192,10 @@ struct _wlmaker_server_t {
     struct _wlmaker_popup_menu_t *popup_menu_ptr;
     /** Session saving & restoring. */
     struct _wlmaker_session_t *session_ptr;
+    /** While quitting: Polls for the applications to have closed. */
+    struct wl_event_source    *quit_timer_ptr;
+    /** While quitting: When it began, monotonic msec. */
+    uint64_t                  quit_start_msec;
     /** Parsed contents of the root menu definition, from plist. */
     bspl_array_t            *root_menu_array_ptr;
     /** Listener for `unclaimed_button_event` signal raised by `wlmtk_root`. */
@@ -236,6 +240,17 @@ void wlmaker_server_destroy(wlmaker_server_t *server_ptr);
  * @param server_ptr
  */
 void wlmaker_server_activate_task_list(wlmaker_server_t *server_ptr);
+
+/**
+ * Ends the session gracefully: Saves the session (if configured), asks the
+ * applications to quit -- Chromium & Electron ones by SIGTERM, which makes
+ * them save their session; others by closing their windows -- and terminates
+ * once all windows are gone, or after a few seconds. A second call
+ * terminates right away.
+ *
+ * @param server_ptr
+ */
+void wlmaker_server_quit(wlmaker_server_t *server_ptr);
 
 /**
  * Looks up which output serves the current cursor coordinates and returns that.

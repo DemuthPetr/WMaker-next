@@ -631,11 +631,7 @@ static int _wlmaker_handle_sigterm(__UNUSED__ int signal_number, void *data_ptr)
 {
     wlmaker_server_t *server_ptr = data_ptr;
     bs_log(BS_INFO, "SIGTERM: Ending the session.");
-    if (NULL != server_ptr->session_ptr &&
-        wlmaker_session_save_on_exit(server_ptr->session_ptr)) {
-        wlmaker_session_save(server_ptr->session_ptr);
-    }
-    wl_display_terminate(server_ptr->wl_display_ptr);
+    wlmaker_server_quit(server_ptr);
     return 0;
 }
 

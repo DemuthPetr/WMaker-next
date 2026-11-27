@@ -273,11 +273,7 @@ void wlmaker_action_execute(wlmaker_server_t *server_ptr,
         break;
 
     case WLMAKER_ACTION_QUIT:
-        if (NULL != server_ptr->session_ptr &&
-            wlmaker_session_save_on_exit(server_ptr->session_ptr)) {
-            wlmaker_session_save(server_ptr->session_ptr);
-        }
-        wl_display_terminate(server_ptr->wl_display_ptr);
+        wlmaker_server_quit(server_ptr);
         break;
 
     case WLMAKER_ACTION_LOCK_SCREEN:

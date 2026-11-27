@@ -24,7 +24,11 @@
 #include <libbase/libbase.h>
 #include <libbase/plist.h>
 #include <linux/input-event-codes.h>
+#include <signal.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
 #define WLR_USE_UNSTABLE
 #include <wlr/backend.h>
 #include <wlr/types/wlr_viewporter.h>
@@ -47,6 +51,7 @@
 #include "background.h"
 #include "input/manager.h"
 #include "task_list.h"
+#include "session.h"
 #include "xdg_toplevel.h"
 #include "toolkit/toolkit.h"
 
@@ -389,6 +394,10 @@ wlmaker_server_t *wlmaker_server_create(
 /* ------------------------------------------------------------------------- */
 void wlmaker_server_destroy(wlmaker_server_t *server_ptr)
 {
+    if (NULL != server_ptr->quit_timer_ptr) {
+        wl_event_source_remove(server_ptr->quit_timer_ptr);
+        server_ptr->quit_timer_ptr = NULL;
+    }
     bs_dllist_for_each(
         &server_ptr->backgrounds,
         wlmaker_background_dlnode_destroy,
@@ -727,6 +736,105 @@ void _wlmaker_server_handle_new_virtual_keyboard(
     if (NULL == server_ptr->input_manager_ptr) return;
     wlmim_add_input_device(server_ptr->input_manager_ptr,
                            &keyboard_ptr->keyboard.base);
+}
+
+/* ------------------------------------------------------------------------- */
+/** Applications that quit cleanly -- saving their session -- on SIGTERM. */
+static const char *_wlmaker_server_sigterm_apps[] = {
+    "chrome", "chromium", "brave", "vivaldi", "edge", "opera", "claude",
+    "electron", "discord", "slack", NULL
+};
+
+/** Longest wait for applications to quit, in milliseconds. */
+static const uint64_t _wlmaker_server_quit_msec = 6000;
+
+/* ------------------------------------------------------------------------- */
+/** Counts the windows (minimized ones too), or asks them to quit. */
+static size_t _wlmaker_server_windows(wlmaker_server_t *server_ptr, bool ask)
+{
+    size_t n = 0;
+    pid_t signalled[64];
+    size_t num_signalled = 0;
+    for (bs_dllist_node_t *wsdl_ptr = wlmtk_root_get_workspaces(
+             server_ptr->root_ptr)->head_ptr;
+         NULL != wsdl_ptr;
+         wsdl_ptr = wsdl_ptr->next_ptr) {
+        wlmtk_workspace_t *ws_ptr = wlmtk_workspace_from_dlnode(wsdl_ptr);
+        for (bs_dllist_node_t *wdl_ptr =
+                 wlmtk_workspace_get_windows_dllist(ws_ptr)->head_ptr;
+             NULL != wdl_ptr;) {
+            wlmtk_window_t *w = wlmtk_window_from_dlnode(wdl_ptr);
+            wdl_ptr = wdl_ptr->next_ptr;   // Closing may unmap it.
+            if (!wlmtk_window_is_iconifiable(w)) continue;
+            ++n;
+            if (!ask) continue;
+
+            const char *app_id_ptr = wlmtk_window_get_app_id(w);
+            const wlmtk_util_client_t *c_ptr = wlmtk_window_get_client_ptr(w);
+            bool sigterm = false;
+            for (const char **a = _wlmaker_server_sigterm_apps;
+                 NULL != *a && NULL != app_id_ptr; ++a) {
+                if (NULL != strcasestr(app_id_ptr, *a)) sigterm = true;
+            }
+            if (sigterm && NULL != c_ptr && 1 < c_ptr->pid &&
+                getpid() != c_ptr->pid && getuid() == c_ptr->uid) {
+                bool done = false;
+                for (size_t i = 0; i < num_signalled; ++i) {
+                    if (signalled[i] == c_ptr->pid) done = true;
+                }
+                if (!done && num_signalled < 64) {
+                    bs_log(BS_INFO, "Quit: SIGTERM to %s (pid %d)",
+                           app_id_ptr, (int)c_ptr->pid);
+                    kill(c_ptr->pid, SIGTERM);
+                    signalled[num_signalled++] = c_ptr->pid;
+                }
+                continue;
+            }
+            wlmtk_window_request_close(w);
+        }
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------------- */
+/** While quitting: Terminates once the windows are gone, or time's up. */
+static int _wlmaker_server_handle_quit_timer(void *data_ptr)
+{
+    wlmaker_server_t *server_ptr = data_ptr;
+    size_t n = _wlmaker_server_windows(server_ptr, false);
+    if (0 == n || bs_mono_nsec() / 1000000 - server_ptr->quit_start_msec >=
+        _wlmaker_server_quit_msec) {
+        if (0 < n) bs_log(BS_INFO, "Quit: %zu windows still open.", n);
+        wl_display_terminate(server_ptr->wl_display_ptr);
+        return 0;
+    }
+    wl_event_source_timer_update(server_ptr->quit_timer_ptr, 100);
+    return 0;
+}
+
+/* ------------------------------------------------------------------------- */
+void wlmaker_server_quit(wlmaker_server_t *server_ptr)
+{
+    // Again (eg. a second SIGTERM): Don't wait any longer.
+    if (NULL != server_ptr->quit_timer_ptr) {
+        wl_display_terminate(server_ptr->wl_display_ptr);
+        return;
+    }
+    if (NULL != server_ptr->session_ptr &&
+        wlmaker_session_save_on_exit(server_ptr->session_ptr)) {
+        wlmaker_session_save(server_ptr->session_ptr);
+    }
+    server_ptr->quit_start_msec = bs_mono_nsec() / 1000000;
+    server_ptr->quit_timer_ptr = wl_event_loop_add_timer(
+        wl_display_get_event_loop(server_ptr->wl_display_ptr),
+        _wlmaker_server_handle_quit_timer, server_ptr);
+    if (NULL == server_ptr->quit_timer_ptr ||
+        0 == _wlmaker_server_windows(server_ptr, true)) {
+        wl_display_terminate(server_ptr->wl_display_ptr);
+        return;
+    }
+    bs_log(BS_INFO, "Quit: Asked the applications to quit, waiting.");
+    wl_event_source_timer_update(server_ptr->quit_timer_ptr, 100);
 }
 
 /* == End of server.c ====================================================== */
