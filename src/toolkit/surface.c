@@ -133,6 +133,12 @@ static void _wlmtk_surface_handle_element_pointer_leave(
 static void _wlmtk_surface_handle_element_pointer_motion(
     struct wl_listener *listener_ptr,
     void *data_ptr);
+static bool _wlmtk_surface_focus_pointer(
+    wlmtk_surface_t *surface_ptr,
+    double x,
+    double y,
+    uint32_t time_msec,
+    bool motion);
 
 static void _wlmtk_surface_commit_size(
     wlmtk_surface_t *surface_ptr,
@@ -558,18 +564,26 @@ bool _wlmtk_surface_element_pointer_button(
     wlmtk_surface_t *surface_ptr = BS_CONTAINER_OF(
         element_ptr, wlmtk_surface_t, super_element);
 
-    // Complain if the surface isn't part of our responsibility.
+    // A press goes to the (sub)surface under the pointer: Make sure that has
+    // the seat's pointer focus. It may not, if the focus moved meanwhile (eg.
+    // to a popup, or a window raised or mapped under the pointer) -- the
+    // click then went to the wrong surface, or nowhere.
+    if (WLMTK_BUTTON_DOWN == button_event_ptr->type) {
+        _wlmtk_surface_focus_pointer(
+            surface_ptr,
+            element_ptr->last_pointer_motion_event.x,
+            element_ptr->last_pointer_motion_event.y,
+            button_event_ptr->time_msec, false);
+    }
     struct wlr_surface *focused_wlr_surface_ptr =
         surface_ptr->wlr_seat_ptr->pointer_state.focused_surface;
     if (NULL == focused_wlr_surface_ptr) return false;
-    // TODO(kaeser@gubbe.ch): Dragging the pointer from an activated window
-    // over to a non-activated window will trigger the condition here on the
-    // WLMTK_BUTTON_UP event. Needs a test and fixing.
-    // Additionally, this appears to trigger when creating a new XWL popup and
-    // the UP event goes to the new surface. Also needs test & fixing.
-    if (WLMTK_BUTTON_UP != button_event_ptr->type) {
-        BS_ASSERT(surface_ptr->wlr_surface_ptr ==
-                  wlr_surface_get_root_surface(focused_wlr_surface_ptr));
+    if (WLMTK_BUTTON_DOWN == button_event_ptr->type &&
+        surface_ptr->wlr_surface_ptr !=
+        wlr_surface_get_root_surface(focused_wlr_surface_ptr)) {
+        bs_log(BS_WARNING, "Pointer focus on surface %p, not on %p: The "
+               "press goes there.", focused_wlr_surface_ptr,
+               surface_ptr->wlr_surface_ptr);
     }
 
     // We're only forwarding PRESSED & RELEASED events.
@@ -787,48 +801,61 @@ void _wlmtk_surface_handle_element_pointer_motion(
     wlmtk_surface_t *surface_ptr = BS_CONTAINER_OF(
         listener_ptr, wlmtk_surface_t, element_pointer_motion_listener);
     wlmtk_pointer_motion_event_t *motion_event_ptr = data_ptr;
+    _wlmtk_surface_focus_pointer(surface_ptr, motion_event_ptr->x,
+                                 motion_event_ptr->y,
+                                 motion_event_ptr->time_msec, true);
+}
 
-    if (NULL == surface_ptr->super_element.wlr_scene_node_ptr) return;
+/* ------------------------------------------------------------------------- */
+/**
+ * Gives the pointer focus to the (sub)surface at (x, y), element-local, and
+ * sends it the motion if `motion`.
+ *
+ * @return Whether a surface of ours is there.
+ */
+bool _wlmtk_surface_focus_pointer(
+    wlmtk_surface_t *surface_ptr,
+    double x,
+    double y,
+    uint32_t time_msec,
+    bool motion)
+{
+    if (NULL == surface_ptr->super_element.wlr_scene_node_ptr) return false;
 
     // Get the layout local coordinates of the node, so we can adjust the
     // node-local (x, y) for the `wlr_scene_node_at` call.
     int lx, ly;
     if (!wlr_scene_node_coords(
             surface_ptr->super_element.wlr_scene_node_ptr, &lx, &ly)) {
-        return;
+        return false;
     }
     // Get the node below the cursor. Return if there's no buffer node.
     double node_x, node_y;
     struct wlr_scene_node *wlr_scene_node_ptr = wlr_scene_node_at(
         surface_ptr->super_element.wlr_scene_node_ptr,
-        motion_event_ptr->x + lx,
-        motion_event_ptr->y + ly,
-        &node_x,
-        &node_y);
-
+        x + lx, y + ly, &node_x, &node_y);
     if (NULL == wlr_scene_node_ptr ||
         WLR_SCENE_NODE_BUFFER != wlr_scene_node_ptr->type) {
-        return;
+        return false;
     }
 
     struct wlr_scene_buffer *wlr_scene_buffer_ptr =
         wlr_scene_buffer_from_node(wlr_scene_node_ptr);
     struct wlr_scene_surface *wlr_scene_surface_ptr =
         wlr_scene_surface_try_from_buffer(wlr_scene_buffer_ptr);
-    if (NULL == wlr_scene_surface_ptr) return;
+    if (NULL == wlr_scene_surface_ptr) return false;
 
-    BS_ASSERT(surface_ptr->wlr_surface_ptr ==
-              wlr_surface_get_root_surface(wlr_scene_surface_ptr->surface));
     if (NULL != surface_ptr->wlr_seat_ptr) {
         wlr_seat_pointer_notify_enter(
             surface_ptr->wlr_seat_ptr,
             wlr_scene_surface_ptr->surface,
             node_x, node_y);
-        wlr_seat_pointer_notify_motion(
-            surface_ptr->wlr_seat_ptr,
-            motion_event_ptr->time_msec,
-            node_x, node_y);
+        if (motion) {
+            wlr_seat_pointer_notify_motion(
+                surface_ptr->wlr_seat_ptr, time_msec, node_x, node_y);
+        }
     }
+    return true;
 }
 
 /* ------------------------------------------------------------------------- */

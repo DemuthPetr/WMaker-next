@@ -519,8 +519,8 @@ struct wlr_box wlmtk_window_get_organic_size(wlmtk_window_t *window_ptr);
 uint32_t wlmtk_window_get_tiled_edges(wlmtk_window_t *window_ptr);
 
 /**
- * Restores a tiled window's own size as a move starts, keeping the pointer
- * over the same relative spot of the window.
+ * Restores a tiled or maximized window's own size as a move starts, keeping
+ * the pointer over the same relative spot of the window.
  *
  * @param window_ptr
  * @param pointer_x           Pointer position, workspace coordinates.

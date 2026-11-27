@@ -1045,6 +1045,20 @@ void wlmtk_window_request_tiled(wlmtk_window_t *window_ptr, uint32_t edges)
 /* ------------------------------------------------------------------------- */
 void wlmtk_window_untile_for_move(wlmtk_window_t *window_ptr, int pointer_x)
 {
+    // Maximized: Restore the own size, the pointer at the same relative spot.
+    if (window_ptr->maximized) {
+        int x, y;
+        wlmtk_element_get_position(wlmtk_window_element(window_ptr), &x, &y);
+        struct wlr_box max = wlmtk_window_get_bounding_box(window_ptr);
+        if (0 < max.width) {
+            x = pointer_x - (pointer_x - x) *
+                window_ptr->organic_bounding_box.width / max.width;
+        }
+        wlmtk_window_request_maximized(window_ptr, false);
+        wlmtk_workspace_set_window_position(
+            window_ptr->workspace_ptr, window_ptr, x, y);
+        return;
+    }
     if (0 == window_ptr->tiled_edges) return;
     int x, y;
     wlmtk_element_get_position(wlmtk_window_element(window_ptr), &x, &y);

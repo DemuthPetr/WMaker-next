@@ -1666,6 +1666,8 @@ bool pfsm_move_motion(wlmtk_fsm_t *fsm_ptr, __UNUSED__ void *ud_ptr)
 {
     wlmtk_workspace_t *workspace_ptr = BS_CONTAINER_OF(
         fsm_ptr, wlmtk_workspace_t, fsm);
+    // The window may have gone meanwhile (unmapped, or a nested reset).
+    if (NULL == workspace_ptr->grabbed_window_ptr) return true;
 
     double rel_x =
         workspace_ptr->super_container.super_element.last_pointer_motion_event.x -
@@ -1735,6 +1737,20 @@ bool pfsm_move_release(wlmtk_fsm_t *fsm_ptr, void *ud_ptr)
 }
 
 /* ------------------------------------------------------------------------- */
+/** Display-only elements (snap preview, geometry box): Never take the pointer. */
+static bool _wlmtk_workspace_ignore_pointer(
+    __UNUSED__ wlmtk_element_t *element_ptr,
+    __UNUSED__ wlmtk_pointer_motion_event_t *motion_event_ptr)
+{
+    return false;
+}
+
+/** Virtual method table extension for display-only elements. */
+static const wlmtk_element_vmt_t _wlmtk_workspace_display_only_vmt = {
+    .pointer_accepts_motion = _wlmtk_workspace_ignore_pointer,
+};
+
+/* ------------------------------------------------------------------------- */
 /** Shows (or, with no edges, hides) the preview of where a window snaps. */
 void _wlmtk_workspace_set_snap_preview(
     wlmtk_workspace_t *workspace_ptr,
@@ -1768,6 +1784,8 @@ void _wlmtk_workspace_set_snap_preview(
         if (NULL == workspace_ptr->snap_preview_ptr) return;
         wlmtk_element_t *e = wlmtk_rectangle_element(
             workspace_ptr->snap_preview_ptr);
+        // Under the pointer, but it mustn't take the pointer from the drag.
+        wlmtk_element_extend(e, &_wlmtk_workspace_display_only_vmt);
         wlmtk_container_add_element(&workspace_ptr->super_container, e);
         wlmtk_element_set_visible(e, true);
     }
@@ -1851,6 +1869,7 @@ void _wlmtk_workspace_show_geometry(
             return;
         }
         wlmtk_element_t *e = wlmtk_buffer_element(workspace_ptr->geometry_ptr);
+        wlmtk_element_extend(e, &_wlmtk_workspace_display_only_vmt);
         wlmtk_container_add_element(&workspace_ptr->super_container, e);
         wlmtk_element_set_visible(e, true);
     }
@@ -1903,6 +1922,8 @@ bool pfsm_resize_motion(wlmtk_fsm_t *fsm_ptr, __UNUSED__ void *ud_ptr)
 {
     wlmtk_workspace_t *workspace_ptr = BS_CONTAINER_OF(
         fsm_ptr, wlmtk_workspace_t, fsm);
+    // The window may have gone meanwhile (unmapped, or a nested reset).
+    if (NULL == workspace_ptr->grabbed_window_ptr) return true;
 
     double rel_x =
         workspace_ptr->super_container.super_element.last_pointer_motion_event.x -
