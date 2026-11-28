@@ -47,6 +47,8 @@
 struct _wlmaker_icon_area_t {
     /** Toolkit dock, holding the mini-window tiles. */
     wlmtk_dock_t              *wlmtk_dock_ptr;
+    /** Workspace layer: Above the windows (top) or below them (bottom). */
+    wlmtk_workspace_layer_t   layer;
     /** Back-link to server. */
     wlmaker_server_t          *server_ptr;
     /** Tile style, for creating mini-windows. */
@@ -205,6 +207,8 @@ wlmaker_icon_area_t *wlmaker_icon_area_create(
     if (NULL == icon_area_ptr) return NULL;
     icon_area_ptr->server_ptr = server_ptr;
     icon_area_ptr->tile_style = style_ptr->tile;
+    // Until the state says otherwise (wlmaker_icon_area_set_state).
+    icon_area_ptr->layer = WLMTK_WORKSPACE_LAYER_TOP;
 
     wlmtk_dock_positioning_t positioning = {
         .edge = WLR_EDGE_BOTTOM,
@@ -272,6 +276,13 @@ bool wlmaker_icon_area_set_state(
     }
     wlmtk_dock_set_lines(
         icon_area_ptr->wlmtk_dock_ptr, layout.lines, layout.snake);
+    if (layout.layer != icon_area_ptr->layer) {
+        icon_area_ptr->layer = layout.layer;
+        if (NULL != wlmtk_panel_get_layer(
+                wlmtk_dock_panel(icon_area_ptr->wlmtk_dock_ptr))) {
+            _wlmaker_icon_area_attach(icon_area_ptr);
+        }
+    }
     _wlmaker_icon_area_sort(icon_area_ptr);
     return wlmtk_dock_set_positioning(
         icon_area_ptr->wlmtk_dock_ptr, &positioning);
@@ -680,7 +691,7 @@ void _wlmaker_icon_area_sort(wlmaker_icon_area_t *icon_area_ptr)
 }
 
 /* ------------------------------------------------------------------------- */
-/** (Re-)attaches the icon area to the current workspace's top layer. */
+/** (Re-)attaches the icon area to the current workspace's layer for it. */
 void _wlmaker_icon_area_attach(wlmaker_icon_area_t *icon_area_ptr)
 {
     wlmaker_server_t *server_ptr = icon_area_ptr->server_ptr;
@@ -688,7 +699,7 @@ void _wlmaker_icon_area_attach(wlmaker_icon_area_t *icon_area_ptr)
     wlmtk_layer_t *current_layer_ptr = wlmtk_panel_get_layer(panel_ptr);
     wlmtk_layer_t *new_layer_ptr = wlmtk_workspace_get_layer(
         wlmtk_root_get_current_workspace(server_ptr->root_ptr),
-        WLMTK_WORKSPACE_LAYER_TOP);
+        icon_area_ptr->layer);
 
     struct wlr_output *wlr_output_ptr = wlmbe_primary_output(
         server_ptr->wlr_output_layout_ptr);

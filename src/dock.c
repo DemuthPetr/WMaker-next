@@ -53,6 +53,8 @@
 struct _wlmaker_dock_t {
     /** Toolkit dock. */
     wlmtk_dock_t              *wlmtk_dock_ptr;
+    /** Workspace layer: Above the windows (top) or below them (bottom). */
+    wlmtk_workspace_layer_t   layer;
 
     /** Back-link to server. */
     wlmaker_server_t          *server_ptr;
@@ -134,6 +136,8 @@ typedef struct {
     int                       sort;
     /** Tile size override, 0 for the theme's. */
     uint64_t                  tile_size;
+    /** Layer: Above the windows (0) or below them (1). */
+    int                       layer;
 } parse_args;
 
 /** Enum descriptor for the order of lines. */
@@ -169,6 +173,13 @@ static const bspl_enum_desc_t _wlmaker_dock_anchors[] = {
     BSPL_ENUM_SENTINEL(),
 };
 
+/** Enum descriptor for a pane's `Layer`: Above or below the windows. */
+static const bspl_enum_desc_t _wlmaker_pane_layers[] = {
+    BSPL_ENUM("Top", 0),
+    BSPL_ENUM("Bottom", 1),
+    BSPL_ENUM_SENTINEL(),
+};
+
 /** Descriptor for the dock's plist. */
 const bspl_desc_t _wlmaker_dock_desc[] = {
     BSPL_DESC_ENUM("Edge", true, parse_args,
@@ -189,6 +200,8 @@ const bspl_desc_t _wlmaker_dock_desc[] = {
     BSPL_DESC_ENUM("Sort", false, parse_args, sort, sort, 0,
                    _wlmaker_dock_sorts),
     BSPL_DESC_UINT64("TileSize", false, parse_args, tile_size, tile_size, 0),
+    BSPL_DESC_ENUM("Layer", false, parse_args, layer, layer, 0,
+                   _wlmaker_pane_layers),
     BSPL_DESC_SENTINEL(),
 };
 
@@ -198,6 +211,8 @@ static const bspl_desc_t _wlmaker_pane_layout_desc[] = {
     BSPL_DESC_ENUM("Order", false, parse_args, order, order, 1,
                    _wlmaker_dock_orders),
     BSPL_DESC_UINT64("TileSize", false, parse_args, tile_size, tile_size, 0),
+    BSPL_DESC_ENUM("Layer", false, parse_args, layer, layer, 0,
+                   _wlmaker_pane_layers),
     BSPL_DESC_SENTINEL(),
 };
 
@@ -217,6 +232,8 @@ void wlmaker_pane_layout_decode(
     layout_ptr->lines = BS_MIN(BS_MAX(args.lines, 1), WLMTK_DOCK_MAX_LINES);
     layout_ptr->snake = 1 == args.order;
     layout_ptr->tile_size = args.tile_size;
+    layout_ptr->layer = 1 == args.layer ?
+        WLMTK_WORKSPACE_LAYER_BOTTOM : WLMTK_WORKSPACE_LAYER_TOP;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -280,8 +297,10 @@ wlmaker_dock_t *wlmaker_dock_create(
 
     wlmtk_workspace_t *workspace_ptr =
         wlmtk_root_get_current_workspace(server_ptr->root_ptr);
+    dock_ptr->layer = 1 == args.layer ?
+        WLMTK_WORKSPACE_LAYER_BOTTOM : WLMTK_WORKSPACE_LAYER_TOP;
     wlmtk_layer_t *layer_ptr = wlmtk_workspace_get_layer(
-        workspace_ptr, WLMTK_WORKSPACE_LAYER_TOP);
+        workspace_ptr, dock_ptr->layer);
     if (!wlmtk_layer_add_panel(
             layer_ptr,
             wlmtk_dock_panel(dock_ptr->wlmtk_dock_ptr),
@@ -452,7 +471,7 @@ void _wlmaker_dock_handle_workspace_changed(
     wlmtk_workspace_t *workspace_ptr =
         wlmtk_root_get_current_workspace(dock_ptr->server_ptr->root_ptr);
     wlmtk_layer_t *new_layer_ptr = wlmtk_workspace_get_layer(
-        workspace_ptr, WLMTK_WORKSPACE_LAYER_TOP);
+        workspace_ptr, dock_ptr->layer);
 
     if (current_layer_ptr == new_layer_ptr) return;
 

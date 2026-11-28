@@ -51,6 +51,8 @@
 struct _wlmaker_clip_t {
     /** The clip happens to be derived from a tile. */
     wlmtk_tile_t              super_tile;
+    /** Workspace layer: Above the windows (top) or below them (bottom). */
+    wlmtk_workspace_layer_t   layer;
     /** Original virtual method table fo the superclass' element. */
     wlmtk_element_vmt_t       orig_super_element_vmt;
 
@@ -211,6 +213,9 @@ wlmaker_clip_t *wlmaker_clip_create(
         return NULL;
     }
     bspl_decode_dict(dict_ptr, _wlmaker_clip_desc, &args);
+    wlmaker_pane_layout_t initial_layout;
+    wlmaker_pane_layout_decode(dict_ptr, &initial_layout);
+    clip_ptr->layer = initial_layout.layer;
     bspl_dict_t *output_dict_ptr = bspl_dict_get_dict(dict_ptr, "Output");
     if (NULL != output_dict_ptr) {
         if (!wlmbe_output_description_init_from_plist(
@@ -272,7 +277,7 @@ wlmaker_clip_t *wlmaker_clip_create(
     wlmtk_workspace_t *workspace_ptr =
         wlmtk_root_get_current_workspace(server_ptr->root_ptr);
     wlmtk_layer_t *layer_ptr = wlmtk_workspace_get_layer(
-        workspace_ptr, WLMTK_WORKSPACE_LAYER_TOP);
+        workspace_ptr, clip_ptr->layer);
     if (!wlmtk_layer_add_panel(
             layer_ptr,
             wlmtk_dock_panel(clip_ptr->wlmtk_dock_ptr),
@@ -353,6 +358,12 @@ bool wlmaker_clip_set_state(
         _wlmaker_clip_apply_style(clip_ptr, clip_ptr->server_ptr->style_ptr);
     }
     wlmtk_dock_set_lines(clip_ptr->wlmtk_dock_ptr, layout.lines, layout.snake);
+    if (layout.layer != clip_ptr->layer) {
+        // Moves it to the other layer: As when switching workspaces.
+        clip_ptr->layer = layout.layer;
+        _wlmaker_clip_handle_workspace_changed(
+            &clip_ptr->workspace_changed_listener, NULL);
+    }
     return wlmtk_dock_set_positioning(
         clip_ptr->wlmtk_dock_ptr, &args.positioning);
 }
@@ -869,7 +880,7 @@ void _wlmaker_clip_handle_workspace_changed(
     wlmtk_workspace_t *workspace_ptr =
         wlmtk_root_get_current_workspace(clip_ptr->server_ptr->root_ptr);
     wlmtk_layer_t *new_layer_ptr = wlmtk_workspace_get_layer(
-        workspace_ptr, WLMTK_WORKSPACE_LAYER_TOP);
+        workspace_ptr, clip_ptr->layer);
 
     if (current_layer_ptr == new_layer_ptr) return;
 

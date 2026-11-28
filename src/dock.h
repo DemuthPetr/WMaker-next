@@ -62,6 +62,8 @@ typedef struct {
     bool                      snake;
     /** `TileSize`: Size of the pane's tiles; 0 for the theme's. */
     uint64_t                  tile_size;
+    /** `Layer`: Above the windows (Top, default) or below them (Bottom). */
+    wlmtk_workspace_layer_t   layer;
 } wlmaker_pane_layout_t;
 
 /**
