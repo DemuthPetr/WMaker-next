@@ -25,6 +25,7 @@
 #include <libbase/libbase.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 #define WLR_USE_UNSTABLE
@@ -446,6 +447,14 @@ void _wlmaker_layer_panel_handle_surface_commit(
 
         .exclusive_zone = state_ptr->exclusive_zone
     };
+    // The session's tray is a pane like the dock: Maximized windows keep
+    // clear of it, at the edge it's anchored to.
+    const char *namespace_ptr = layer_panel_ptr->wlr_layer_surface_v1_ptr->namespace;
+    if (NULL != namespace_ptr &&
+        0 == strcmp(namespace_ptr, "wmaker-next-tray") &&
+        0 == pos.exclusive_zone) {
+        pos.keep_clear_edges = pos.anchor;
+    }
     // Sanity check position and anchor values.
     if ((0 == pos.desired_width &&
          0 == (pos.anchor & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT))) ||

@@ -56,10 +56,17 @@ struct _wlmtk_layer_output_t {
     struct wlr_box            extents;
     /** What remains of `extents` after exclusive zones of panels. */
     struct wlr_box            usable_area;
+    /** What remains of `usable_area` after keep-clear panels. */
+    struct wlr_box            clear_area;
     /** Panels. Holds nodes at @ref wlmtk_panel_t::dlnode. */
     bs_dllist_t               panels;
 };
 
+static void _wlmtk_layer_output_keep_clear(
+    struct wlr_box extents,
+    struct wlr_box box,
+    uint32_t edges,
+    int clear[4]);
 static void _wlmtk_layer_output_remove_dlnode_panel(
     bs_dllist_node_t *dlnode_ptr,
     void *ud_ptr);
@@ -169,10 +176,63 @@ void wlmtk_layer_remove_panel(wlmtk_layer_t *layer_ptr,
 }
 
 /* ------------------------------------------------------------------------- */
+/**
+ * Moves the edges in `clear` (x1, y1, x2, y2) to keep clear of `box`, a panel
+ * at one of `edges` of `extents`. Of two edges (a corner), takes the one that
+ * leaves more room.
+ */
+void _wlmtk_layer_output_keep_clear(
+    struct wlr_box extents,
+    struct wlr_box box,
+    uint32_t edges,
+    int clear[4])
+{
+    if (wlr_box_empty(&box)) return;
+    uint32_t best_edge = 0;
+    int64_t best_loss = INT64_MAX;
+    const uint32_t all[4] = {
+        WLR_EDGE_LEFT, WLR_EDGE_TOP, WLR_EDGE_RIGHT, WLR_EDGE_BOTTOM };
+    for (int i = 0; i < 4; ++i) {
+        if (!(edges & all[i])) continue;
+        int64_t loss = 0;
+        switch (all[i]) {
+        case WLR_EDGE_LEFT:
+            loss = (int64_t)(box.x + box.width - extents.x) * extents.height;
+            break;
+        case WLR_EDGE_TOP:
+            loss = (int64_t)(box.y + box.height - extents.y) * extents.width;
+            break;
+        case WLR_EDGE_RIGHT:
+            loss = (int64_t)(extents.x + extents.width - box.x) * extents.height;
+            break;
+        default:
+            loss = (int64_t)(extents.y + extents.height - box.y) * extents.width;
+            break;
+        }
+        if (loss < best_loss) {
+            best_loss = loss;
+            best_edge = all[i];
+        }
+    }
+    switch (best_edge) {
+    case WLR_EDGE_LEFT: clear[0] = BS_MAX(clear[0], box.x + box.width); break;
+    case WLR_EDGE_TOP: clear[1] = BS_MAX(clear[1], box.y + box.height); break;
+    case WLR_EDGE_RIGHT: clear[2] = BS_MIN(clear[2], box.x); break;
+    case WLR_EDGE_BOTTOM: clear[3] = BS_MIN(clear[3], box.y); break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
 void wlmtk_layer_output_reconfigure(
     wlmtk_layer_output_t *layer_output_ptr)
 {
     struct wlr_box usable_area = layer_output_ptr->extents;
+    // Edges of the area clear of keep-clear panels: x1, y1, x2, y2.
+    int clear[4] = {
+        layer_output_ptr->extents.x, layer_output_ptr->extents.y,
+        layer_output_ptr->extents.x + layer_output_ptr->extents.width,
+        layer_output_ptr->extents.y + layer_output_ptr->extents.height };
 
     // Panels reserving an exclusive zone go first, regardless of the order
     // they were added: Others (eg. the dock) must keep clear of them.
@@ -190,6 +250,13 @@ void wlmtk_layer_output_reconfigure(
 
         if (wlmtk_panel_element(panel_ptr)->visible) {
             usable_area = new_usable_area;
+            if (0 != panel_ptr->positioning.keep_clear_edges) {
+                _wlmtk_layer_output_keep_clear(
+                    layer_output_ptr->extents,
+                    panel_dimensions,
+                    panel_ptr->positioning.keep_clear_edges,
+                    clear);
+            }
         }
 
         wlmtk_panel_request_size(
@@ -203,6 +270,14 @@ void wlmtk_layer_output_reconfigure(
     }
     }
     layer_output_ptr->usable_area = usable_area;
+
+    struct wlr_box clear_box = {
+        .x = clear[0], .y = clear[1],
+        .width = clear[2] - clear[0], .height = clear[3] - clear[1] };
+    if (!wlr_box_intersection(&layer_output_ptr->clear_area,
+                              &usable_area, &clear_box)) {
+        layer_output_ptr->clear_area = usable_area;
+    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -217,6 +292,21 @@ bool wlmtk_layer_get_usable_area(
     if (NULL == layer_output_ptr ||
         wlr_box_empty(&layer_output_ptr->usable_area)) return false;
     *usable_area_ptr = layer_output_ptr->usable_area;
+    return true;
+}
+
+/* ------------------------------------------------------------------------- */
+bool wlmtk_layer_get_clear_area(
+    wlmtk_layer_t *layer_ptr,
+    struct wlr_output *wlr_output_ptr,
+    struct wlr_box *clear_area_ptr)
+{
+    wlmtk_layer_output_t *layer_output_ptr = wlmtk_output_tracker_get_output(
+        layer_ptr->output_tracker_ptr,
+        wlr_output_ptr);
+    if (NULL == layer_output_ptr ||
+        wlr_box_empty(&layer_output_ptr->clear_area)) return false;
+    *clear_area_ptr = layer_output_ptr->clear_area;
     return true;
 }
 
@@ -479,6 +569,40 @@ void test_layout(bs_test_t *test_ptr)
     BS_TEST_VERIFY_EQ(test_ptr, 0, wlmtk_panel_element(&fp3_ptr->panel)->y);
     BS_TEST_VERIFY_EQ(test_ptr, 100, fp3_ptr->requested_width);
     BS_TEST_VERIFY_EQ(test_ptr, 768, fp3_ptr->requested_height);
+
+    // Keep-clear panels: A dock in the top-left corner, at the left edge. And
+    // the icon area in the bottom-left corner, at the bottom edge. They don't
+    // change the usable area; maximized windows keep clear of them.
+    wlmtk_panel_positioning_t dock_pos = {
+        .desired_width = 96, .desired_height = 292,
+        .anchor = WLR_EDGE_LEFT | WLR_EDGE_TOP,
+        .keep_clear_edges = WLR_EDGE_LEFT };
+    wlmtk_fake_panel_t *fp4_ptr = wlmtk_fake_panel_create(&dock_pos);
+    BS_ASSERT_NOTNULL(fp4_ptr);
+    wlmtk_element_set_visible(wlmtk_panel_element(&fp4_ptr->panel), true);
+    wlmtk_layer_add_panel(layer_ptr, &fp4_ptr->panel, &output);
+    wlmtk_panel_positioning_t area_pos = {
+        .desired_width = 64, .desired_height = 64,
+        .anchor = WLR_EDGE_LEFT | WLR_EDGE_BOTTOM,
+        .keep_clear_edges = WLR_EDGE_LEFT | WLR_EDGE_BOTTOM };
+    wlmtk_fake_panel_t *fp5_ptr = wlmtk_fake_panel_create(&area_pos);
+    BS_ASSERT_NOTNULL(fp5_ptr);
+    wlmtk_element_set_visible(wlmtk_panel_element(&fp5_ptr->panel), true);
+    wlmtk_layer_add_panel(layer_ptr, &fp5_ptr->panel, &output);
+    struct wlr_box box = {};
+    BS_TEST_VERIFY_TRUE(
+        test_ptr, wlmtk_layer_get_usable_area(layer_ptr, &output, &box));
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 80, 0, 944, 768, box);
+    BS_TEST_VERIFY_TRUE(
+        test_ptr, wlmtk_layer_get_clear_area(layer_ptr, &output, &box));
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 176, 0, 848, 704, box);
+    wlmtk_layer_remove_panel(layer_ptr, &fp5_ptr->panel);
+    wlmtk_fake_panel_destroy(fp5_ptr);
+    wlmtk_layer_remove_panel(layer_ptr, &fp4_ptr->panel);
+    wlmtk_fake_panel_destroy(fp4_ptr);
+    BS_TEST_VERIFY_TRUE(
+        test_ptr, wlmtk_layer_get_clear_area(layer_ptr, &output, &box));
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 80, 0, 944, 768, box);
 
     wlmtk_layer_remove_panel(layer_ptr, &fp3_ptr->panel);
     wlmtk_fake_panel_destroy(fp3_ptr);

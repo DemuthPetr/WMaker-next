@@ -114,6 +114,21 @@ bool wlmtk_layer_get_usable_area(
     struct wlr_box *usable_area_ptr);
 
 /**
+ * Returns the area that maximized windows should take on the output: The
+ * usable area, also clear of panels keeping clear (eg. the dock).
+ *
+ * @param layer_ptr
+ * @param wlr_output_ptr
+ * @param clear_area_ptr
+ *
+ * @return false if the output is unknown, or the area empty.
+ */
+bool wlmtk_layer_get_clear_area(
+    wlmtk_layer_t *layer_ptr,
+    struct wlr_output *wlr_output_ptr,
+    struct wlr_box *clear_area_ptr);
+
+/**
  * Calls @ref wlmtk_panel_compute_dimensions for each contained panel.
  *
  * The Wayland protocol spells it is 'undefined' how panels (layer shells)

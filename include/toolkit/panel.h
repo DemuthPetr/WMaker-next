@@ -82,6 +82,13 @@ struct _wlmtk_panel_positioning_t {
 
     /** Size of the exclusive zone, in pixels. -1 to request all. */
     int                       exclusive_zone;
+
+    /**
+     * Edge (`enum wlr_edges`) that maximized windows keep clear of the panel
+     * at, without it reserving an exclusive zone (eg. the dock). With two
+     * edges (a corner), the one taking less room. 0: Windows may cover it.
+     */
+    uint32_t                  keep_clear_edges;
 };
 
 /** State of the panel. */

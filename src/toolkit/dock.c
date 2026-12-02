@@ -523,6 +523,10 @@ bool _wlmtk_dock_positioning(
     struct wlr_box box = wlmtk_element_get_dimensions_box(
         wlmtk_box_element(&dock_ptr->tile_box));
 
+    // Maximized windows keep clear of the dock, as in Window Maker. (In the
+    // bottom layer, the workspace lets them cover it.)
+    panel_positioning_ptr->keep_clear_edges = dock_ptr->dock_positioning.edge;
+
     switch (dock_ptr->dock_positioning.edge) {
     case WLR_EDGE_LEFT:
     case WLR_EDGE_RIGHT:

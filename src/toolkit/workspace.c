@@ -515,13 +515,19 @@ struct wlr_box wlmtk_workspace_get_maximize_extents(
 
     if (!wlr_box_empty(&extents)) {
         // Keep clear of exclusive zones of panels (eg. a bar) in any layer.
+        // And of panes above the windows (eg. the dock, the tray): Windows
+        // may cover those below them.
         wlmtk_layer_t *layers[] = {
             workspace_ptr->background_layer_ptr, workspace_ptr->bottom_layer_ptr,
             workspace_ptr->top_layer_ptr, workspace_ptr->overlay_layer_ptr };
         for (size_t i = 0; i < sizeof(layers) / sizeof(layers[0]); ++i) {
             struct wlr_box usable;
+            bool above = layers[i] == workspace_ptr->top_layer_ptr ||
+                layers[i] == workspace_ptr->overlay_layer_ptr;
             if (NULL == layers[i] ||
-                !wlmtk_layer_get_usable_area(layers[i], wlr_output_ptr, &usable)) {
+                !(above
+                  ? wlmtk_layer_get_clear_area(layers[i], wlr_output_ptr, &usable)
+                  : wlmtk_layer_get_usable_area(layers[i], wlr_output_ptr, &usable))) {
                 continue;
             }
             struct wlr_box intersection;
@@ -529,11 +535,6 @@ struct wlr_box wlmtk_workspace_get_maximize_extents(
                 extents = intersection;
             }
         }
-
-        // TODO(kaeser@gubbe.ch): Well, actually compute something sensible.
-        // Leaves room for dock and clip (they don't reserve a zone).
-        extents.width -= workspace_ptr->tile_style.size;
-        extents.height -= workspace_ptr->tile_style.size;
     }
     return extents;
 }
@@ -2148,8 +2149,8 @@ void test_create_destroy(bs_test_t *test_ptr)
     box = wlmtk_workspace_get_maximize_extents(workspace_ptr, NULL);
     BS_TEST_VERIFY_EQ(test_ptr, -10, box.x);
     BS_TEST_VERIFY_EQ(test_ptr, -20, box.y);
-    BS_TEST_VERIFY_EQ(test_ptr, 36, box.width);
-    BS_TEST_VERIFY_EQ(test_ptr, 136, box.height);
+    BS_TEST_VERIFY_EQ(test_ptr, 100, box.width);
+    BS_TEST_VERIFY_EQ(test_ptr, 200, box.height);
 
     box = wlmtk_workspace_get_fullscreen_extents(workspace_ptr, NULL);
     BS_TEST_VERIFY_EQ(test_ptr, -10, box.x);
@@ -2930,9 +2931,9 @@ void test_multi_output_extents(bs_test_t *test_ptr)
     // (2): Add one output. Return extents on NULL or for &o1.
     wlr_output_layout_add(wlr_output_layout_ptr, &o1, -10, -20);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, NULL);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 36, 136, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 100, 200, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o1);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 36, 136, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 100, 200, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o2);
     WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 0, 0, 0, 0, result);
 
@@ -2946,11 +2947,11 @@ void test_multi_output_extents(bs_test_t *test_ptr)
     // (3): Add second output. Must return extents on all.
     wlr_output_layout_add(wlr_output_layout_ptr, &o2, 400, 0);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, NULL);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 36, 136, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 100, 200, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o1);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 36, 136, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 100, 200, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o2);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 236, 186, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 300, 250, result);
 
     result = wlmtk_workspace_get_fullscreen_extents(ws_ptr, NULL);
     WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, -10, -20, 100, 200, result);
@@ -2962,11 +2963,11 @@ void test_multi_output_extents(bs_test_t *test_ptr)
     // (4): Remove first output. Must now default to 2nd output.
     wlr_output_layout_remove(wlr_output_layout_ptr, &o1);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, NULL);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 236, 186, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 300, 250, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o1);
     WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 0, 0, 0, 0, result);
     result = wlmtk_workspace_get_maximize_extents(ws_ptr, &o2);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 236, 186, result);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 300, 250, result);
 
     result = wlmtk_workspace_get_fullscreen_extents(ws_ptr, NULL);
     WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 300, 250, result);
@@ -3055,7 +3056,7 @@ void test_multi_output_reposition(bs_test_t *test_ptr)
     // Also, the maximimzed window must have receied a request_size call; now
     // suitable for o2. And be placed there.
     BS_TEST_VERIFY_EQ(test_ptr, 1, l3.calls);
-    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 236, 186, l3.box);
+    WLMTK_TEST_VERIFY_WLRBOX_EQ(test_ptr, 400, 0, 300, 250, l3.box);
     wlmtk_fake_element_set_dimensions(fe3_ptr, l3.box.width, l3.box.height);
 
     // Now both windows must be on o2. w1 must have a new size.
@@ -3066,7 +3067,7 @@ void test_multi_output_reposition(bs_test_t *test_ptr)
         test_ptr, 400, 0, 30, 40,
         wlmtk_window_get_bounding_box(w2));
     WLMTK_TEST_VERIFY_WLRBOX_EQ(
-        test_ptr, 400, 0, 236, 186,
+        test_ptr, 400, 0, 300, 250,
         wlmtk_window_get_bounding_box(w3));
 
     // Remove the other layout. Extents now 0x0 -- no re-sizing expected.
