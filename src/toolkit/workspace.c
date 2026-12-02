@@ -186,6 +186,8 @@ static void _wlmtk_workspace_place_window(
     wlmtk_workspace_t *workspace_ptr,
     wlmtk_window_t *window_ptr);
 
+static wlmtk_window_t *_wlmtk_workspace_topmost_shown_window(
+    wlmtk_workspace_t *workspace_ptr);
 static void _wlmtk_workspace_emit_minimize_changed(
     wlmtk_workspace_t *workspace_ptr,
     wlmtk_window_t *window_ptr);
@@ -707,12 +709,10 @@ void wlmtk_workspace_unmap_window(wlmtk_workspace_t *workspace_ptr,
 
     if (need_activation) {
         // FIXME: What about raising?
-        bs_dllist_node_t *dlnode_ptr =
-            workspace_ptr->window_container.elements.head_ptr;
-        if (NULL != dlnode_ptr) {
-            wlmtk_element_t *element_ptr = wlmtk_element_from_dlnode(dlnode_ptr);
-            wlmtk_window_t *window_ptr = wlmtk_window_from_element(element_ptr);
-            wlmtk_workspace_activate_window(workspace_ptr, window_ptr);
+        wlmtk_window_t *next_ptr = _wlmtk_workspace_topmost_shown_window(
+            workspace_ptr);
+        if (NULL != next_ptr) {
+            wlmtk_workspace_activate_window(workspace_ptr, next_ptr);
         }
     }
 }
@@ -750,19 +750,8 @@ void wlmtk_workspace_minimize_window(wlmtk_workspace_t *workspace_ptr,
     _wlmtk_workspace_emit_minimize_changed(workspace_ptr, window_ptr);
 
     if (need_activation) {
-        wlmtk_window_t *next_ptr = NULL;
-        for (bs_dllist_node_t *dlnode_ptr =
-                 workspace_ptr->window_container.elements.head_ptr;
-             NULL != dlnode_ptr && NULL == next_ptr;
-             dlnode_ptr = dlnode_ptr->next_ptr) {
-            wlmtk_element_t *element_ptr = wlmtk_element_from_dlnode(dlnode_ptr);
-            // Minimized windows may still be visible, while animating.
-            if (element_ptr->visible &&
-                !wlmtk_window_is_minimized(
-                    wlmtk_window_from_element(element_ptr))) {
-                next_ptr = wlmtk_window_from_element(element_ptr);
-            }
-        }
+        wlmtk_window_t *next_ptr = _wlmtk_workspace_topmost_shown_window(
+            workspace_ptr);
         if (NULL != next_ptr) {
             wlmtk_workspace_activate_window(workspace_ptr, next_ptr);
         }
@@ -1311,6 +1300,29 @@ bool _wlmtk_workspace_skip_cycling(wlmtk_window_t *window_ptr)
         !wlmtk_window_is_iconifiable(window_ptr) ||
         (wlmtk_window_get_attributes(window_ptr) &
          (WLMTK_WINDOW_ATTR_SKIP_SWITCHER | WLMTK_WINDOW_ATTR_NO_FOCUS));
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * The topmost window that is shown: Not minimized, and visible. Closing or
+ * minimizing the active window hands the activation to it; activating a
+ * minimized window would restore it.
+ */
+wlmtk_window_t *_wlmtk_workspace_topmost_shown_window(
+    wlmtk_workspace_t *workspace_ptr)
+{
+    for (bs_dllist_node_t *dlnode_ptr =
+             workspace_ptr->window_container.elements.head_ptr;
+         NULL != dlnode_ptr;
+         dlnode_ptr = dlnode_ptr->next_ptr) {
+        wlmtk_element_t *element_ptr = wlmtk_element_from_dlnode(dlnode_ptr);
+        wlmtk_window_t *window_ptr = wlmtk_window_from_element(element_ptr);
+        // Minimized windows may still be visible, while animating.
+        if (element_ptr->visible && !wlmtk_window_is_minimized(window_ptr)) {
+            return window_ptr;
+        }
+    }
+    return NULL;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2647,7 +2659,18 @@ void test_minimize_restore(bs_test_t *test_ptr)
     BS_TEST_VERIFY_FALSE(test_ptr, wlmtk_window_is_minimized(w1));
     BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_window_is_activated(w2));
 
+    // Closing the active window must not restore a minimized one, even if
+    // that is on top of the stack.
+    wlmtk_workspace_map_window(ws_ptr, w1);
+    wlmtk_window_request_minimize(w1);
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_window_is_activated(w2));
     wlmtk_workspace_unmap_window(ws_ptr, w2);
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_window_is_minimized(w1));
+    BS_TEST_VERIFY_FALSE(test_ptr, wlmtk_window_element(w1)->visible);
+    BS_TEST_VERIFY_EQ(test_ptr, NULL,
+                      wlmtk_workspace_get_activated_window(ws_ptr));
+
+    wlmtk_workspace_unmap_window(ws_ptr, w1);
     wlmtk_window_destroy(w2);
     wlmtk_element_destroy(&fe2_ptr->element);
     wlmtk_window_destroy(w1);
