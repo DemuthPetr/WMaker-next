@@ -58,6 +58,7 @@ set(public_header_files
   root_menu.h
   server.h
   subprocess_monitor.h
+  overview.h
   task_list.h
   tl_menu.h
   xdg_decoration.h
@@ -94,6 +95,7 @@ target_sources(wlmaker_lib PRIVATE
   root_menu.c
   server.c
   subprocess_monitor.c
+  overview.c
   task_list.c
   tl_menu.c
   x11_cursor.xpm

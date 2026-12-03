@@ -38,6 +38,8 @@
 
 /** A handle for a wlmaker server. */
 typedef struct _wlmaker_server_t wlmaker_server_t;
+/** Forward declaration: The overview. */
+typedef struct _wlmaker_overview_t wlmaker_overview_t;
 
 #include "backend/backend.h"
 #include "config.h"
@@ -188,6 +190,8 @@ struct _wlmaker_server_t {
     wlmaker_root_menu_t       *root_menu_ptr;
     /** Window list menu (middle-click on the desktop). */
     wlmaker_window_list_t     *window_list_ptr;
+    /** The overview ("Exposé"): All windows, side by side. */
+    wlmaker_overview_t        *overview_ptr;
     /** Context menu at the pointer: Dock launchers, clip. */
     struct _wlmaker_popup_menu_t *popup_menu_ptr;
     /** Session saving & restoring. */

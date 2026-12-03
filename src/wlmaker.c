@@ -54,6 +54,7 @@
 #include "files.h"
 #include "root_menu.h"
 #include "server.h"
+#include "overview.h"
 #include "task_list.h"
 #include "window_rules.h"
 #include "popup_menu.h"
@@ -1105,6 +1106,11 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
         }
         task_list_ptr = wlmaker_task_list_create(
             server_ptr, &style.task_list);
+        server_ptr->overview_ptr = wlmaker_overview_create(
+            server_ptr, &style.task_list);
+        if (NULL == server_ptr->overview_ptr) {
+            bs_log(BS_WARNING, "Failed to create the overview.");
+        }
         if (NULL == wlmaker_dock_ptr || NULL == wlmaker_clip_ptr ||
             NULL == wlmaker_icon_area_ptr ||
             NULL == task_list_ptr) {
@@ -1120,6 +1126,10 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
         rv = EXIT_FAILURE;
     }
 
+    if (NULL != server_ptr->overview_ptr) {
+        wlmaker_overview_destroy(server_ptr->overview_ptr);
+        server_ptr->overview_ptr = NULL;
+    }
     if (NULL != task_list_ptr) wlmaker_task_list_destroy(task_list_ptr);
     if (NULL != foreign_toplevel_ptr) {
         wlmaker_foreign_toplevel_destroy(foreign_toplevel_ptr);

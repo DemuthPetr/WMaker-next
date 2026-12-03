@@ -44,6 +44,7 @@
 #include "config.h"
 #include "default_configuration.h"
 #include "idle.h"
+#include "overview.h"
 #include "input/keyboard.h"
 #include "input/manager.h"
 #include "root_menu.h"
@@ -162,6 +163,7 @@ const bspl_enum_desc_t wlmaker_action_desc[] = {
     BSPL_ENUM("HideApplication", WLMAKER_ACTION_HIDE_APPLICATION),
     BSPL_ENUM("HideOthers", WLMAKER_ACTION_HIDE_OTHERS),
     BSPL_ENUM("ShowDesktop", WLMAKER_ACTION_SHOW_DESKTOP),
+    BSPL_ENUM("Expose", WLMAKER_ACTION_EXPOSE),
     BSPL_ENUM("WindowShade", WLMAKER_ACTION_WINDOW_SHADE),
     BSPL_ENUM("WindowUnshade", WLMAKER_ACTION_WINDOW_UNSHADE),
     BSPL_ENUM("WindowClose", WLMAKER_ACTION_WINDOW_CLOSE),
@@ -506,6 +508,12 @@ void wlmaker_action_execute(wlmaker_server_t *server_ptr,
 
     case WLMAKER_ACTION_SHOW_DESKTOP:
         _wlmaker_action_show_desktop(server_ptr);
+        break;
+
+    case WLMAKER_ACTION_EXPOSE:
+        if (NULL != server_ptr->overview_ptr) {
+            wlmaker_overview_toggle(server_ptr->overview_ptr);
+        }
         break;
 
     case WLMAKER_ACTION_HIDE_APPLICATION:

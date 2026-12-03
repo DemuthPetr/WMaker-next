@@ -109,11 +109,6 @@ static void _wlmaker_task_list_draw_tile(
 static void _wlmaker_task_list_tile_position(int index, int *x_ptr, int *y_ptr);
 static bool _wlmaker_task_list_want_thumbnails(wlmaker_server_t *server_ptr,
                                                int *width_ptr);
-static struct wlr_buffer *_wlmaker_task_list_render_thumbnail(
-    wlmaker_server_t *server_ptr,
-    wlmtk_window_t *window_ptr,
-    int max_width,
-    int max_height);
 static int _wlmaker_task_list_windows(
     wlmtk_workspace_t *workspace_ptr,
     wlmtk_window_t **windows_ptr,
@@ -369,7 +364,7 @@ bool _wlmaker_task_list_refresh(
                 &task_list_ptr->super_panel.super_container,
                 wlmtk_buffer_element(thumb_ptr));
         }
-        struct wlr_buffer *tb_ptr = _wlmaker_task_list_render_thumbnail(
+        struct wlr_buffer *tb_ptr = wlmaker_task_list_render_thumbnail(
             server_ptr, windows[i],
             _wlmaker_task_list_thumb_w, _wlmaker_task_list_thumb_h);
         wlmtk_buffer_set(thumb_ptr, tb_ptr);
@@ -748,7 +743,7 @@ static void _wlmaker_task_list_render_buffer(
  *
  * @return A buffer, to drop after use, or NULL if not available.
  */
-struct wlr_buffer *_wlmaker_task_list_render_thumbnail(
+struct wlr_buffer *wlmaker_task_list_render_thumbnail(
     wlmaker_server_t *server_ptr,
     wlmtk_window_t *window_ptr,
     int max_width,

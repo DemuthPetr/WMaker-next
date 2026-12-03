@@ -31,6 +31,8 @@ typedef struct _wlmaker_server_t wlmaker_server_t;
 
 #include "toolkit/toolkit.h"
 
+struct wlr_buffer;
+
 /** Style of the task list overlay. */
 struct wlmaker_task_list_style {
     /** Fill style. */
@@ -94,6 +96,23 @@ wlmaker_task_list_t *wlmaker_task_list_create(
  */
 void wlmaker_task_list_destroy(
     wlmaker_task_list_t *task_list_ptr);
+
+/**
+ * Renders a scaled-down picture of the window -- its surfaces and
+ * decorations -- fitting `max_width` x `max_height`. Not scaled up.
+ *
+ * @param server_ptr
+ * @param window_ptr
+ * @param max_width
+ * @param max_height
+ *
+ * @return A buffer, to drop after use, or NULL if not available.
+ */
+struct wlr_buffer *wlmaker_task_list_render_thumbnail(
+    wlmaker_server_t *server_ptr,
+    wlmtk_window_t *window_ptr,
+    int max_width,
+    int max_height);
 
 /** Descriptor for decoding the "TaskList" dictionary. */
 extern const bspl_desc_t wlmaker_task_list_style_desc[];

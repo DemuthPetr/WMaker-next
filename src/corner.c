@@ -31,6 +31,7 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_seat.h>
 #include <wlr/util/edges.h>
 #undef WLR_USE_UNSTABLE
 
@@ -255,10 +256,10 @@ void _wlmaker_corner_clear(wlmaker_corner_t *corner_ptr)
             action = corner_ptr->top_right_leave_action;
             break;
         case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT:
-            action = corner_ptr->bottom_right_leave_action;
+            action = corner_ptr->bottom_left_leave_action;
             break;
         case WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT:
-            action = corner_ptr->bottom_left_leave_action;
+            action = corner_ptr->bottom_right_leave_action;
             break;
         default: break;
         }
@@ -348,6 +349,13 @@ int _wlmaker_corner_handle_timer(void *data_ptr)
 {
     wlmaker_corner_t *corner_ptr = data_ptr;
 
+    // A button is held, eg. dragging a window to tile it to a quarter: Not
+    // meant for the corner. (Nor its 'Leave', then.)
+    struct wlr_seat *wlr_seat_ptr = corner_ptr->server_ptr->wlr_seat_ptr;
+    if (NULL != wlr_seat_ptr && 0 < wlr_seat_ptr->pointer_state.button_count) {
+        return 0;
+    }
+
     corner_ptr->corner_triggered = true;
 
     wlmaker_action_t action = WLMAKER_ACTION_NONE;
@@ -359,10 +367,10 @@ int _wlmaker_corner_handle_timer(void *data_ptr)
         action = corner_ptr->top_right_enter_action;
         break;
     case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT:
-        action = corner_ptr->bottom_right_enter_action;
+        action = corner_ptr->bottom_left_enter_action;
         break;
     case WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT:
-        action = corner_ptr->bottom_left_enter_action;
+        action = corner_ptr->bottom_right_enter_action;
         break;
     default: break;
     }
