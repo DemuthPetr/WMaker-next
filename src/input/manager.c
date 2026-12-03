@@ -50,6 +50,10 @@ struct _wlmim_t {
     bs_dllist_t               devices;
     /** List of all bound keys, see @ref wlmim_keybinding_t::dlnode */
     bs_dllist_t               keybindings;
+    /** Key grab: Takes the key presses no binding took. NULL if none. */
+    wlmim_key_grab_callback_t key_grab_callback;
+    /** Argument to @ref _wlmim_t::key_grab_callback. */
+    void                      *key_grab_ud_ptr;
 
     /** Listener for `new_input` signals raised by `wlr_backend`. */
     struct wl_listener        backend_new_input_device_listener;
@@ -414,6 +418,32 @@ bool wlmim_process_key(
     }
     struct _wlmim_process_arg a = { .keysym = keysym, .modifiers = modifiers };
     return bs_dllist_any(&im_ptr->keybindings, _wlmim_process_keybinding, &a);
+}
+
+/* ------------------------------------------------------------------------- */
+void wlmim_set_key_grab(
+    wlmim_t *im_ptr,
+    wlmim_key_grab_callback_t callback,
+    void *ud_ptr)
+{
+    im_ptr->key_grab_callback = callback;
+    im_ptr->key_grab_ud_ptr = ud_ptr;
+}
+
+/* ------------------------------------------------------------------------- */
+bool wlmim_key_grab(
+    wlmim_t *im_ptr,
+    xkb_keysym_t keysym,
+    uint32_t modifiers,
+    const char *utf8_ptr,
+    bool pressed)
+{
+    if (NULL == im_ptr->key_grab_callback) return false;
+    if (pressed) {
+        im_ptr->key_grab_callback(keysym, modifiers, utf8_ptr,
+                                  im_ptr->key_grab_ud_ptr);
+    }
+    return true;
 }
 
 /* ------------------------------------------------------------------------- */

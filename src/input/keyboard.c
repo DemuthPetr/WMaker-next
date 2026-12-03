@@ -426,6 +426,11 @@ void handle_key(struct wl_listener *listener_ptr, void *data_ptr)
     // Translates libinput keycode -> xkbcommon.
     uint32_t keycode = wlr_keyboard_key_event_ptr->keycode + 8;
 
+    // The text the key types, for a key grab. (Before updating the state.)
+    char utf8[16] = {};
+    xkb_state_key_get_utf8(keyboard_ptr->wlr_keyboard_ptr->xkb_state,
+                           keycode, utf8, sizeof(utf8));
+
     // For key presses: Pass them on to the server, for potential key bindings.
     bool processed = false;
     const xkb_keysym_t *key_syms;
@@ -476,6 +481,17 @@ void handle_key(struct wl_listener *listener_ptr, void *data_ptr)
     }
 
     if (processed) return;
+
+    // A key grab (eg. typing into the overview) takes the rest: Presses go
+    // to it, and neither presses nor releases reach the clients.
+    if (wlmim_key_grab(
+            keyboard_ptr->input_manager_ptr,
+            0 < key_syms_count ? key_syms[0] : XKB_KEY_NoSymbol,
+            modifiers,
+            utf8,
+            WL_KEYBOARD_KEY_STATE_PRESSED == wlr_keyboard_key_event_ptr->state)) {
+        return;
+    }
 
     wlmtk_element_keyboard_event(
         keyboard_ptr->root_element_ptr,

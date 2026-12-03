@@ -240,6 +240,46 @@ bool wlmim_process_key(
     xkb_keysym_t keysym,
     uint32_t modifiers);
 
+/**
+ * Callback for a key grab: A key press that no binding took.
+ *
+ * @param keysym
+ * @param modifiers
+ * @param utf8_ptr            The text the key types, or "" (eg. arrows).
+ * @param ud_ptr
+ */
+typedef void (*wlmim_key_grab_callback_t)(
+    xkb_keysym_t keysym,
+    uint32_t modifiers,
+    const char *utf8_ptr,
+    void *ud_ptr);
+
+/**
+ * Grabs the keyboard (eg. for typing into the compositor's own UI): Key
+ * presses no binding takes go to `callback`, and no key reaches clients.
+ * Key bindings still apply. NULL `callback` releases the grab.
+ *
+ * @param input_manager_ptr
+ * @param callback
+ * @param ud_ptr
+ */
+void wlmim_set_key_grab(
+    wlmim_t *input_manager_ptr,
+    wlmim_key_grab_callback_t callback,
+    void *ud_ptr);
+
+/**
+ * Passes a key press to the key grab, if set.
+ *
+ * @return true if there is a key grab: The key belongs to it.
+ */
+bool wlmim_key_grab(
+    wlmim_t *input_manager_ptr,
+    xkb_keysym_t keysym,
+    uint32_t modifiers,
+    const char *utf8_ptr,
+    bool pressed);
+
 /** @return A pointer to @ref _wlmim_t::cursor_options. */
 const struct wlmim_cursor_options *wlmim_cursor_options(
     wlmim_t *input_manager_ptr);

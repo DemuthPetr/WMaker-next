@@ -18,6 +18,9 @@
  * limitations under the License.
  */
 
+/// For strcasestr.
+#define _GNU_SOURCE
+
 #include "overview.h"
 
 #include <cairo.h>
@@ -80,10 +83,8 @@ struct _wlmaker_overview_t {
     /** Where the pointer was last, in panel coordinates. NAN: not yet. */
     double                    pointer_x, pointer_y;
 
-    /** Key bindings, while open: Escape, Return, arrows and Tab. */
-    wlmim_keybinding_t        *keybindings[8];
-    /** Their key combos. (The bindings keep pointers to these.) */
-    struct wlmim_keybinding_combo combos[8];
+    /** The search text, typed while open. Filters by title and app ID. */
+    char                      search[128];
     /** Deferred close, from within input handlers. */
     struct wl_event_source    *idle_close_ptr;
     /** Window to activate on the deferred close. NULL: none. */
@@ -107,7 +108,11 @@ static void _wlmaker_overview_build(wlmaker_overview_t *overview_ptr);
 static void _wlmaker_overview_draw_overlay(wlmaker_overview_t *overview_ptr);
 static int _wlmaker_overview_collect(
     wlmtk_workspace_t *workspace_ptr,
+    const char *search_ptr,
     wlmtk_window_t **windows_ptr);
+static void _wlmaker_overview_set_search(
+    wlmaker_overview_t *overview_ptr,
+    const char *search_ptr);
 static void _wlmaker_overview_set_highlight(
     wlmaker_overview_t *overview_ptr,
     int highlight);
@@ -121,7 +126,11 @@ static bool _wlmaker_overview_overlay_pointer_accepts_motion(
 static bool _wlmaker_overview_overlay_pointer_button(
     wlmtk_element_t *element_ptr,
     const wlmtk_button_event_t *button_event_ptr);
-static bool _wlmaker_overview_key(const struct wlmim_keybinding_combo *kc);
+static void _wlmaker_overview_key(
+    xkb_keysym_t keysym,
+    uint32_t modifiers,
+    const char *utf8_ptr,
+    void *ud_ptr);
 static void _wlmaker_overview_handle_window_mapped(
     struct wl_listener *listener_ptr,
     void *data_ptr);
@@ -151,8 +160,6 @@ static const wlmtk_element_vmt_t _wlmaker_overview_overlay_vmt = {
     .pointer_button = _wlmaker_overview_overlay_pointer_button,
 };
 
-/** The overview: Key bindings call back without context. */
-static wlmaker_overview_t *_wlmaker_overview_ptr = NULL;
 
 /** Margin around the thumbnails. */
 static const int _wlmaker_overview_margin = 48;
@@ -160,6 +167,12 @@ static const int _wlmaker_overview_margin = 48;
 static const int _wlmaker_overview_gap = 32;
 /** Height of the title below each thumbnail. */
 static const int _wlmaker_overview_title_height = 26;
+/** The search bar: At the top, centered. */
+static const int _wlmaker_overview_search_y = 24;
+/** Width of the search bar. */
+static const int _wlmaker_overview_search_width = 480;
+/** Height of the search bar. */
+static const int _wlmaker_overview_search_height = 40;
 
 /* == Exported methods ===================================================== */
 
@@ -229,7 +242,6 @@ wlmaker_overview_t *wlmaker_overview_create(
         &overview_ptr->theme_changed_listener,
         _wlmaker_overview_handle_theme_changed);
 
-    _wlmaker_overview_ptr = overview_ptr;
     return overview_ptr;
 }
 
@@ -241,7 +253,6 @@ void wlmaker_overview_destroy(wlmaker_overview_t *overview_ptr)
         wl_event_source_remove(overview_ptr->idle_close_ptr);
         overview_ptr->idle_close_ptr = NULL;
     }
-    if (_wlmaker_overview_ptr == overview_ptr) _wlmaker_overview_ptr = NULL;
 
     wlmtk_util_disconnect_listener(&overview_ptr->theme_changed_listener);
     wlmtk_util_disconnect_listener(&overview_ptr->window_unmapped_listener);
@@ -297,6 +308,7 @@ void _wlmaker_overview_open(wlmaker_overview_t *overview_ptr)
 
     overview_ptr->open = true;
     overview_ptr->highlight = -1;
+    overview_ptr->search[0] = '\0';
     overview_ptr->pointer_x = NAN;
     overview_ptr->pointer_y = NAN;
     overview_ptr->width = 0;
@@ -307,19 +319,9 @@ void _wlmaker_overview_open(wlmaker_overview_t *overview_ptr)
         &overview_ptr->super_panel,
         wlr_output_ptr);
 
-    static const xkb_keysym_t keysyms[] = {
-        XKB_KEY_Escape, XKB_KEY_Return, XKB_KEY_KP_Enter, XKB_KEY_Left,
-        XKB_KEY_Right, XKB_KEY_Up, XKB_KEY_Down, XKB_KEY_Tab };
-    for (size_t i = 0; i < sizeof(keysyms) / sizeof(keysyms[0]); ++i) {
-        overview_ptr->combos[i] = (struct wlmim_keybinding_combo){
-            .modifiers = 0,
-            .modifiers_mask = wlmim_modifiers_default_mask,
-            .keysym = keysyms[i],
-        };
-        overview_ptr->keybindings[i] = wlmim_bind_key(
-            server_ptr->input_manager_ptr, &overview_ptr->combos[i],
-            _wlmaker_overview_key);
-    }
+    // Typing searches: The overview takes the keys (bindings still apply).
+    wlmim_set_key_grab(server_ptr->input_manager_ptr,
+                       _wlmaker_overview_key, overview_ptr);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -328,13 +330,8 @@ void _wlmaker_overview_close(wlmaker_overview_t *overview_ptr)
 {
     if (!overview_ptr->open) return;
     overview_ptr->open = false;
-    for (size_t i = 0; i < sizeof(overview_ptr->keybindings) /
-             sizeof(overview_ptr->keybindings[0]); ++i) {
-        if (NULL == overview_ptr->keybindings[i]) continue;
-        wlmim_unbind_key(overview_ptr->server_ptr->input_manager_ptr,
-                         overview_ptr->keybindings[i]);
-        overview_ptr->keybindings[i] = NULL;
-    }
+    wlmim_set_key_grab(overview_ptr->server_ptr->input_manager_ptr,
+                       NULL, NULL);
     if (NULL != wlmtk_panel_get_layer(&overview_ptr->super_panel)) {
         wlmtk_layer_remove_panel(
             wlmtk_panel_get_layer(&overview_ptr->super_panel),
@@ -393,12 +390,14 @@ void _wlmaker_overview_handle_idle_close(void *data_ptr)
 /* ------------------------------------------------------------------------- */
 /**
  * Collects the windows to show: Not minimized, and not menus or the like. In
- * the order they were first mapped, so it doesn't shuffle around.
+ * the order they were first mapped, so it doesn't shuffle around. With a
+ * search text: Those with it in their title or app ID (ignoring case).
  *
  * @return The number of windows stored in `windows_ptr`.
  */
 int _wlmaker_overview_collect(
     wlmtk_workspace_t *workspace_ptr,
+    const char *search_ptr,
     wlmtk_window_t **windows_ptr)
 {
     int n = 0;
@@ -412,6 +411,14 @@ int _wlmaker_overview_collect(
             (wlmtk_window_get_attributes(window_ptr) &
              (WLMTK_WINDOW_ATTR_SKIP_SWITCHER | WLMTK_WINDOW_ATTR_NO_FOCUS))) {
             continue;
+        }
+        if (NULL != search_ptr && '\0' != *search_ptr) {
+            const char *title_ptr = wlmtk_window_get_title(window_ptr);
+            const char *app_id_ptr = wlmtk_window_get_app_id(window_ptr);
+            if ((NULL == title_ptr || NULL == strcasestr(title_ptr, search_ptr)) &&
+                (NULL == app_id_ptr || NULL == strcasestr(app_id_ptr, search_ptr))) {
+                continue;
+            }
         }
         int k = n++;
         while (0 < k && wlmtk_window_get_serial(windows_ptr[k - 1]) >
@@ -452,13 +459,17 @@ void _wlmaker_overview_build(wlmaker_overview_t *overview_ptr)
     wlmtk_workspace_t *workspace_ptr =
         wlmtk_root_get_current_workspace(server_ptr->root_ptr);
     int n = NULL != workspace_ptr ?
-        _wlmaker_overview_collect(workspace_ptr, overview_ptr->windows) : 0;
+        _wlmaker_overview_collect(workspace_ptr, overview_ptr->search,
+                                  overview_ptr->windows) : 0;
     overview_ptr->num_windows = n;
     if (overview_ptr->highlight >= n) overview_ptr->highlight = n - 1;
 
     // Choose the columns: Largest total area of the thumbnails.
+    // Below the search bar.
+    int area_top = _wlmaker_overview_search_y + _wlmaker_overview_search_height +
+        _wlmaker_overview_gap;
     int area_w = w - 2 * _wlmaker_overview_margin;
-    int area_h = h - 2 * _wlmaker_overview_margin;
+    int area_h = h - area_top - _wlmaker_overview_margin;
     int best_cols = 1;
     double best_area = -1;
     for (int cols = 1; cols <= BS_MAX(1, n); ++cols) {
@@ -500,7 +511,8 @@ void _wlmaker_overview_build(wlmaker_overview_t *overview_ptr)
         int row_w = in_row * cell_w + (in_row - 1) * _wlmaker_overview_gap;
         int grid_h = rows * cell_h + (rows - 1) * _wlmaker_overview_gap;
         int cx = (w - row_w) / 2 + col * (cell_w + _wlmaker_overview_gap);
-        int cy = (h - grid_h) / 2 + row * (cell_h + _wlmaker_overview_gap);
+        int cy = area_top + (area_h - grid_h) / 2 +
+            row * (cell_h + _wlmaker_overview_gap);
 
         struct wlr_buffer *tb_ptr = wlmaker_task_list_render_thumbnail(
             server_ptr, overview_ptr->windows[i], cell_w, thumb_h);
@@ -544,8 +556,54 @@ void _wlmaker_overview_draw_overlay(wlmaker_overview_t *overview_ptr)
                            CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cairo_ptr, overview_ptr->style.font.size);
 
+    // The search bar: Rounded, with the text typed (or a hint), and a caret.
+    {
+        double bw = BS_MIN(_wlmaker_overview_search_width, w - 32);
+        double bx = (w - bw) / 2, by = _wlmaker_overview_search_y;
+        double bh = _wlmaker_overview_search_height, r = bh / 2;
+        cairo_new_sub_path(cairo_ptr);
+        cairo_arc(cairo_ptr, bx + bw - r, by + r, r, -M_PI / 2, M_PI / 2);
+        cairo_arc(cairo_ptr, bx + r, by + r, r, M_PI / 2, 3 * M_PI / 2);
+        cairo_close_path(cairo_ptr);
+        cairo_set_source_rgba(cairo_ptr, 0, 0, 0, 0.7);
+        cairo_fill_preserve(cairo_ptr);
+        cairo_set_source_rgba(cairo_ptr, 1, 1, 1, 0.5);
+        cairo_set_line_width(cairo_ptr, 1.5);
+        cairo_stroke(cairo_ptr);
+
+        cairo_select_font_face(cairo_ptr, overview_ptr->style.font.face,
+                               CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        bool empty = '\0' == overview_ptr->search[0];
+        const char *text_ptr = empty ? "Type to search windows" :
+            overview_ptr->search;
+        cairo_text_extents_t extents;
+        cairo_text_extents(cairo_ptr, text_ptr, &extents);
+        double tx = bx + r;
+        double ty = by + (bh + overview_ptr->style.font.size * 0.7) / 2;
+        // Long text: Show its end, where the caret is.
+        cairo_save(cairo_ptr);
+        cairo_rectangle(cairo_ptr, bx + r, by, bw - 2 * r, bh);
+        cairo_clip(cairo_ptr);
+        if (!empty && extents.x_advance > bw - 2 * r - 4) {
+            tx = bx + bw - r - 4 - extents.x_advance;
+        }
+        cairo_set_source_rgba(cairo_ptr, 1, 1, 1, empty ? 0.45 : 1.0);
+        cairo_move_to(cairo_ptr, tx, ty);
+        cairo_show_text(cairo_ptr, text_ptr);
+        if (!empty) {
+            double cx = tx + extents.x_advance + 2;
+            cairo_set_source_rgba(cairo_ptr, 1, 1, 1, 0.9);
+            cairo_rectangle(cairo_ptr, cx, by + 9, 2, bh - 18);
+            cairo_fill(cairo_ptr);
+        }
+        cairo_restore(cairo_ptr);
+        cairo_select_font_face(cairo_ptr, overview_ptr->style.font.face,
+                               CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    }
+
     if (0 == overview_ptr->num_windows) {
-        const char *text_ptr = "No windows on this workspace";
+        const char *text_ptr = '\0' == overview_ptr->search[0] ?
+            "No windows on this workspace" : "No matching windows";
         cairo_text_extents_t extents;
         cairo_text_extents(cairo_ptr, text_ptr, &extents);
         cairo_set_source_rgba(cairo_ptr, 1, 1, 1, 0.9);
@@ -591,6 +649,19 @@ void _wlmaker_overview_draw_overlay(wlmaker_overview_t *overview_ptr)
     cairo_destroy(cairo_ptr);
     wlmtk_buffer_set(&overview_ptr->overlay, buffer_ptr);
     wlr_buffer_drop(buffer_ptr);
+}
+
+/* ------------------------------------------------------------------------- */
+/** Sets the search text: Shows the matching windows, the first highlighted. */
+void _wlmaker_overview_set_search(
+    wlmaker_overview_t *overview_ptr,
+    const char *search_ptr)
+{
+    snprintf(overview_ptr->search, sizeof(overview_ptr->search), "%s",
+             search_ptr);
+    _wlmaker_overview_build(overview_ptr);
+    overview_ptr->highlight = 0 < overview_ptr->num_windows ? 0 : -1;
+    _wlmaker_overview_draw_overlay(overview_ptr);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -680,43 +751,84 @@ bool _wlmaker_overview_overlay_pointer_button(
 }
 
 /* ------------------------------------------------------------------------- */
-/** Keys while open: Escape closes, Return picks, arrows & Tab move. */
-bool _wlmaker_overview_key(const struct wlmim_keybinding_combo *kc)
+/**
+ * Keys while open (the key grab): Typing searches, Backspace deletes. Escape
+ * clears the search, or closes. Return picks, arrows & Tab move.
+ */
+void _wlmaker_overview_key(
+    xkb_keysym_t keysym,
+    uint32_t modifiers,
+    const char *utf8_ptr,
+    void *ud_ptr)
 {
-    wlmaker_overview_t *overview_ptr = _wlmaker_overview_ptr;
-    if (NULL == overview_ptr || !overview_ptr->open) return false;
+    wlmaker_overview_t *overview_ptr = ud_ptr;
+    if (!overview_ptr->open) return;
     int n = overview_ptr->num_windows;
     int hl = overview_ptr->highlight;
+    size_t len = strlen(overview_ptr->search);
 
-    switch (kc->keysym) {
+    switch (keysym) {
     case XKB_KEY_Escape:
-        _wlmaker_overview_close_later(overview_ptr, NULL);
-        return true;
+        if (0 < len) {
+            _wlmaker_overview_set_search(overview_ptr, "");
+        } else {
+            _wlmaker_overview_close_later(overview_ptr, NULL);
+        }
+        return;
     case XKB_KEY_Return:
     case XKB_KEY_KP_Enter:
         _wlmaker_overview_close_later(
             overview_ptr,
             (0 <= hl && hl < n) ? overview_ptr->windows[hl] : NULL);
-        return true;
-    default:
+        return;
+    case XKB_KEY_BackSpace:
+        if (0 < len) {
+            char search[sizeof(overview_ptr->search)];
+            memcpy(search, overview_ptr->search, sizeof(search));
+            // Drop a whole UTF-8 sequence; Ctrl drops all.
+            do { --len; } while (0 < len && (search[len] & 0xc0) == 0x80);
+            if (modifiers & WLR_MODIFIER_CTRL) len = 0;
+            search[len] = '\0';
+            _wlmaker_overview_set_search(overview_ptr, search);
+        }
+        return;
+    case XKB_KEY_Left:
+    case XKB_KEY_Right:
+    case XKB_KEY_Up:
+    case XKB_KEY_Down:
+    case XKB_KEY_Tab:
+    case XKB_KEY_ISO_Left_Tab:
         break;
+    default:
+        // Text: Printable, not with Ctrl, Alt or Logo.
+        if (!(modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |
+                           WLR_MODIFIER_LOGO)) &&
+            (unsigned char)utf8_ptr[0] >= 0x20 && 0x7f != utf8_ptr[0] &&
+            len + strlen(utf8_ptr) < sizeof(overview_ptr->search)) {
+            char search[sizeof(overview_ptr->search)];
+            memcpy(search, overview_ptr->search, len);
+            memcpy(search + len, utf8_ptr, strlen(utf8_ptr) + 1);
+            _wlmaker_overview_set_search(overview_ptr, search);
+        }
+        return;
     }
-    if (0 == n) return true;
+    if (0 == n) return;
     if (0 > hl) {
         _wlmaker_overview_set_highlight(overview_ptr, 0);
-        return true;
+        return;
     }
 
     // Up & down: The thumbnail closest in the row above or below.
     struct wlr_box *cur_ptr = &overview_ptr->boxes[hl];
     int cur_cx = cur_ptr->x + cur_ptr->width / 2;
     int cur_cy = cur_ptr->y + cur_ptr->height / 2;
-    switch (kc->keysym) {
+    switch (keysym) {
     case XKB_KEY_Right:
     case XKB_KEY_Tab:
         hl = (hl + 1) % n;
         break;
     case XKB_KEY_Left:
+    case XKB_KEY_ISO_Left_Tab:
         hl = (hl + n - 1) % n;
         break;
     case XKB_KEY_Up:
@@ -727,7 +839,7 @@ bool _wlmaker_overview_key(const struct wlmim_keybinding_combo *kc)
             struct wlr_box *b_ptr = &overview_ptr->boxes[i];
             int cx = b_ptr->x + b_ptr->width / 2;
             int cy = b_ptr->y + b_ptr->height / 2;
-            bool ok = XKB_KEY_Up == kc->keysym ?
+            bool ok = XKB_KEY_Up == keysym ?
                 cy < cur_cy - cur_ptr->height / 2 :
                 cy > cur_cy + cur_ptr->height / 2;
             if (!ok) continue;
@@ -745,7 +857,7 @@ bool _wlmaker_overview_key(const struct wlmim_keybinding_combo *kc)
         break;
     }
     _wlmaker_overview_set_highlight(overview_ptr, hl);
-    return true;
+    return;
 }
 
 /* ------------------------------------------------------------------------- */
