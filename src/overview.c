@@ -80,6 +80,8 @@ struct _wlmaker_overview_t {
     int                       num_windows;
     /** Highlighted window (pointer or keys), or -1. */
     int                       highlight;
+    /** Whether a button was pressed in the overview (its release counts). */
+    bool                      pressed;
     /** Where the pointer was last, in panel coordinates. NAN: not yet. */
     double                    pointer_x, pointer_y;
 
@@ -116,6 +118,10 @@ static void _wlmaker_overview_set_search(
 static void _wlmaker_overview_set_highlight(
     wlmaker_overview_t *overview_ptr,
     int highlight);
+static int _wlmaker_overview_window_at(
+    wlmaker_overview_t *overview_ptr,
+    double x,
+    double y);
 static uint32_t _wlmaker_overview_request_size(
     wlmtk_panel_t *panel_ptr,
     int width,
@@ -307,7 +313,9 @@ void _wlmaker_overview_open(wlmaker_overview_t *overview_ptr)
     if (NULL == workspace_ptr || NULL == wlr_output_ptr) return;
 
     overview_ptr->open = true;
-    overview_ptr->highlight = -1;
+    // The first window is selected: Return brings it up, as with Alt+Tab.
+    overview_ptr->highlight = 0;
+    overview_ptr->pressed = false;
     overview_ptr->search[0] = '\0';
     overview_ptr->pointer_x = NAN;
     overview_ptr->pointer_y = NAN;
@@ -695,7 +703,28 @@ uint32_t _wlmaker_overview_request_size(
 }
 
 /* ------------------------------------------------------------------------- */
-/** Pointer motion: Highlights the window under the pointer. */
+/** The window at (x, y), panel coordinates, with its title; or -1. */
+int _wlmaker_overview_window_at(
+    wlmaker_overview_t *overview_ptr,
+    double x,
+    double y)
+{
+    for (int i = 0; i < overview_ptr->num_windows; ++i) {
+        struct wlr_box *b_ptr = &overview_ptr->boxes[i];
+        struct wlr_box hit = {
+            .x = b_ptr->x - 8, .y = b_ptr->y - 8,
+            .width = b_ptr->width + 16,
+            .height = b_ptr->height + 16 + _wlmaker_overview_title_height };
+        if (wlr_box_contains_point(&hit, x, y)) return i;
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * Pointer motion: Highlights the window under the pointer. Off the windows,
+ * the highlight stays (it may have been set by keys, or be the first).
+ */
 bool _wlmaker_overview_overlay_pointer_accepts_motion(
     wlmtk_element_t *element_ptr,
     wlmtk_pointer_motion_event_t *motion_event_ptr)
@@ -705,46 +734,45 @@ bool _wlmaker_overview_overlay_pointer_accepts_motion(
     overview_ptr->orig_overlay_vmt.pointer_accepts_motion(
         element_ptr, motion_event_ptr);
     // Motion is re-sent when the overlay changes: Only an actual move of the
-    // pointer changes the highlight (it may have been set by keys).
+    // pointer changes the highlight.
     if (motion_event_ptr->x == overview_ptr->pointer_x &&
         motion_event_ptr->y == overview_ptr->pointer_y) return true;
-    bool first = isnan(overview_ptr->pointer_x);
     overview_ptr->pointer_x = motion_event_ptr->x;
     overview_ptr->pointer_y = motion_event_ptr->y;
-    if (first) return true;
 
-    int highlight = -1;
-    for (int i = 0; i < overview_ptr->num_windows; ++i) {
-        struct wlr_box *b_ptr = &overview_ptr->boxes[i];
-        // The title belongs to the window, too.
-        struct wlr_box hit = {
-            .x = b_ptr->x - 8, .y = b_ptr->y - 8,
-            .width = b_ptr->width + 16,
-            .height = b_ptr->height + 16 + _wlmaker_overview_title_height };
-        if (wlr_box_contains_point(&hit, motion_event_ptr->x,
-                                   motion_event_ptr->y)) {
-            highlight = i;
-        }
-    }
-    _wlmaker_overview_set_highlight(overview_ptr, highlight);
+    int highlight = _wlmaker_overview_window_at(
+        overview_ptr, motion_event_ptr->x, motion_event_ptr->y);
+    if (0 <= highlight) _wlmaker_overview_set_highlight(overview_ptr, highlight);
     return true;
 }
 
 /* ------------------------------------------------------------------------- */
-/** Left click: Picks the window under the pointer, or closes. */
+/**
+ * Left button: Released over a window (pressed in the overview), brings that
+ * one to the front; elsewhere, closes. Other buttons close.
+ */
 bool _wlmaker_overview_overlay_pointer_button(
     wlmtk_element_t *element_ptr,
     const wlmtk_button_event_t *button_event_ptr)
 {
     wlmaker_overview_t *overview_ptr = BS_CONTAINER_OF(
         element_ptr, wlmaker_overview_t, overlay.super_element);
-    if (WLMTK_BUTTON_CLICK != button_event_ptr->type) return true;
+    if (WLMTK_BUTTON_DOWN == button_event_ptr->type) {
+        overview_ptr->pressed = true;
+        return true;
+    }
+    if (WLMTK_BUTTON_UP != button_event_ptr->type || !overview_ptr->pressed) {
+        return true;
+    }
+    overview_ptr->pressed = false;
 
     wlmtk_window_t *window_ptr = NULL;
-    if (BTN_LEFT == button_event_ptr->button &&
-        0 <= overview_ptr->highlight &&
-        overview_ptr->highlight < overview_ptr->num_windows) {
-        window_ptr = overview_ptr->windows[overview_ptr->highlight];
+    if (BTN_LEFT == button_event_ptr->button) {
+        int i = _wlmaker_overview_window_at(
+            overview_ptr,
+            element_ptr->last_pointer_motion_event.x,
+            element_ptr->last_pointer_motion_event.y);
+        if (0 <= i) window_ptr = overview_ptr->windows[i];
     }
     _wlmaker_overview_close_later(overview_ptr, window_ptr);
     return true;
