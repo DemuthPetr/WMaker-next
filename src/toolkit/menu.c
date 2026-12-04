@@ -59,6 +59,11 @@ struct _wlmtk_menu_t {
     wlmtk_menu_item_t         *parent_menu_item_ptr;
     /** Current mode of the menu. */
     enum wlmtk_menu_mode      mode;
+    /**
+     * Whether a right-click menu stays open after a quick click: Its items
+     * then take left clicks, and the next click off the menu closes it.
+     */
+    bool                      latched;
 };
 
 /** Type-safe holder for the menu style's reference counter. */
@@ -234,6 +239,7 @@ void wlmtk_menu_set_open(wlmtk_menu_t *menu_ptr, bool opened)
     if (wlmtk_menu_element(menu_ptr)->visible == opened) return;
 
     wlmtk_element_set_visible(wlmtk_menu_element(menu_ptr), opened);
+    menu_ptr->latched = false;
 
     if (NULL != menu_ptr->highlighted_menu_item_ptr) {
         wlmtk_menu_item_set_highlighted(
@@ -481,8 +487,9 @@ void _wlmtk_menu_element_destroy(
 
 /* ------------------------------------------------------------------------- */
 /**
- * If the menu is in right-click mode, acts on right-button events and signals
- * the menu to close.
+ * If the menu is in right-click mode, acts on right-button events: Triggers
+ * or closes the menu, or latches it open after a quick click. A latched menu
+ * closes on a right click, or on a click off the menu (and its submenus).
  *
  * Implementation of @ref wlmtk_element_vmt_t::pointer_button.
  *
@@ -503,6 +510,22 @@ bool _wlmtk_menu_element_pointer_button(
 
     if (WLMTK_MENU_MODE_RIGHTCLICK == menu_ptr->mode &&
         BTN_RIGHT == button_event_ptr->button) {
+        if (WLMTK_BUTTON_UP == button_event_ptr->type &&
+            NULL == menu_ptr->highlighted_menu_item_ptr &&
+            wlmtk_menu_is_open(menu_ptr)) {
+            // Released off any item, eg. a quick click: Keep it open, as
+            // Window Maker does. Items then take left clicks.
+            wlmtk_menu_set_mode(menu_ptr, WLMTK_MENU_MODE_NORMAL);
+            menu_ptr->latched = true;
+        } else {
+            wl_signal_emit(&menu_ptr->events.request_close, NULL);
+        }
+        rv = true;
+    } else if (menu_ptr->latched &&
+               WLMTK_BUTTON_DOWN == button_event_ptr->type &&
+               (BTN_RIGHT == button_event_ptr->button ||
+                !element_ptr->pointer_inside)) {
+        // Latched: A right click, or a click off the menu, closes.
         wl_signal_emit(&menu_ptr->events.request_close, NULL);
         rv = true;
     }
@@ -657,6 +680,7 @@ static void test_pointer_highlight(bs_test_t *test_ptr);
 static void test_set_mode(bs_test_t *test_ptr);
 static void test_keyboard_navigation(bs_test_t *test_ptr);
 static void test_keyboard_navigation_nested(bs_test_t *test_ptr);
+static void test_rightclick_latch(bs_test_t *test_ptr);
 
 /** Test cases */
 static const bs_test_case_t _wlmtk_menu_test_cases[] = {
@@ -664,6 +688,7 @@ static const bs_test_case_t _wlmtk_menu_test_cases[] = {
     { 1, "set_mode", test_set_mode },
     { 1, "keyboard_navigation", test_keyboard_navigation },
     { 1, "keyboard_navigation_nested", test_keyboard_navigation_nested },
+    { 1, "rightclick_latch", test_rightclick_latch },
     BS_TEST_CASE_SENTINEL()
 };
 
@@ -1011,6 +1036,89 @@ void test_keyboard_navigation_nested(bs_test_t *test_ptr)
     BS_TEST_VERIFY_EQ(test_ptr, 1, request_close_test_listener.calls);
 
     wlmtk_menu_destroy(m0);
+}
+
+/* ------------------------------------------------------------------------- */
+/** Tests that a quick right-click latches the menu open. */
+void test_rightclick_latch(bs_test_t *test_ptr)
+{
+    wlmtk_menu_t *menu_ptr = wlmtk_menu_create(&_test_style_holder.msr);
+    BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, menu_ptr);
+    wlmtk_element_t *me = wlmtk_menu_element(menu_ptr);
+    wlmtk_util_test_listener_t close_listener;
+    wlmtk_util_connect_test_listener(
+        &wlmtk_menu_events(menu_ptr)->request_close, &close_listener);
+
+    wlmtk_menu_item_t *items[3];
+    wlmtk_util_test_listener_t triggered[3];
+    for (int i = 0; i < 3; ++i) {
+        items[i] = wlmtk_menu_item_create(&_test_style_holder.msr);
+        BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, items[i]);
+        wlmtk_util_connect_test_listener(
+            &wlmtk_menu_item_events(items[i])->triggered, &triggered[i]);
+        wlmtk_menu_add_item(menu_ptr, items[i]);
+    }
+    wlmtk_element_layout(me);
+    wlmtk_menu_set_mode(menu_ptr, WLMTK_MENU_MODE_RIGHTCLICK);
+    wlmtk_menu_set_open(menu_ptr, true);
+
+    // Right button released off the items: Stays open, in normal mode.
+    wlmtk_button_event_t b = { .button = BTN_RIGHT, .type = WLMTK_BUTTON_UP };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_button(me, &b));
+    BS_TEST_VERIFY_EQ(test_ptr, 0, close_listener.calls);
+    BS_TEST_VERIFY_EQ(
+        test_ptr, WLMTK_MENU_MODE_NORMAL, wlmtk_menu_get_mode(menu_ptr));
+
+    // A left click on items[2] triggers it, and does not close.
+    wlmtk_pointer_motion_event_t e = { .x = 9, .y = 25 };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_motion(me, &e));
+    b = (wlmtk_button_event_t){ .button = BTN_LEFT, .type = WLMTK_BUTTON_DOWN };
+    wlmtk_element_pointer_button(me, &b);
+    b.type = WLMTK_BUTTON_UP;
+    wlmtk_element_pointer_button(me, &b);
+    b.type = WLMTK_BUTTON_CLICK;
+    wlmtk_element_pointer_button(me, &b);
+    BS_TEST_VERIFY_EQ(test_ptr, 1, triggered[2].calls);
+    BS_TEST_VERIFY_EQ(test_ptr, 0, close_listener.calls);
+
+    // A right click while latched closes.
+    b = (wlmtk_button_event_t){ .button = BTN_RIGHT, .type = WLMTK_BUTTON_DOWN };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_button(me, &b));
+    BS_TEST_VERIFY_EQ(test_ptr, 1, close_listener.calls);
+
+    // Re-opened in right-click mode: Releasing over an item triggers, closes.
+    wlmtk_menu_set_open(menu_ptr, false);
+    wlmtk_menu_set_mode(menu_ptr, WLMTK_MENU_MODE_RIGHTCLICK);
+    wlmtk_menu_set_open(menu_ptr, true);
+    e = (wlmtk_pointer_motion_event_t){ .x = 9, .y = 24 };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_motion(me, &e));
+    b = (wlmtk_button_event_t){ .button = BTN_RIGHT, .type = WLMTK_BUTTON_UP };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_button(me, &b));
+    BS_TEST_VERIFY_EQ(test_ptr, 2, triggered[2].calls);
+    BS_TEST_VERIFY_EQ(test_ptr, 2, close_listener.calls);
+
+    // Latched again: A left click on the menu stays, off the menu closes.
+    wlmtk_menu_set_open(menu_ptr, false);
+    wlmtk_menu_set_mode(menu_ptr, WLMTK_MENU_MODE_RIGHTCLICK);
+    wlmtk_menu_set_open(menu_ptr, true);
+    e = (wlmtk_pointer_motion_event_t){ .x = 9, .y = 10 };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_motion(me, &e));
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_button(me, &b));
+    BS_TEST_VERIFY_EQ(test_ptr, 2, close_listener.calls);
+    b = (wlmtk_button_event_t){ .button = BTN_LEFT, .type = WLMTK_BUTTON_DOWN };
+    wlmtk_element_pointer_button(me, &b);
+    BS_TEST_VERIFY_EQ(test_ptr, 2, close_listener.calls);
+    e = (wlmtk_pointer_motion_event_t){ .x = 9, .y = 500 };
+    BS_TEST_VERIFY_FALSE(test_ptr, wlmtk_element_pointer_motion(me, &e));
+    b = (wlmtk_button_event_t){ .button = BTN_LEFT, .type = WLMTK_BUTTON_DOWN };
+    BS_TEST_VERIFY_TRUE(test_ptr, wlmtk_element_pointer_button(me, &b));
+    BS_TEST_VERIFY_EQ(test_ptr, 3, close_listener.calls);
+
+    wlmtk_util_disconnect_test_listener(&close_listener);
+    for (int i = 0; i < 3; ++i) {
+        wlmtk_util_disconnect_test_listener(&triggered[i]);
+    }
+    wlmtk_menu_destroy(menu_ptr);
 }
 
 /* == End of menu.c ======================================================== */
