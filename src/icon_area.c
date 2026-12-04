@@ -33,12 +33,14 @@
 #define WLR_USE_UNSTABLE
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/util/edges.h>
 #undef WLR_USE_UNSTABLE
 
 #include "app_icon.h"
 #include "backend/backend.h"
 #include "dock.h"
+#include "task_list.h"
 #include "toolkit/toolkit.h"
 
 /* == Declarations ========================================================= */
@@ -57,6 +59,9 @@ struct _wlmaker_icon_area_t {
     uint64_t                  tile_size;
     /** Order of the mini-windows: As minimized (0), by title (1), by app (2). */
     int                       sort;
+    /** Whether mini-windows show a picture of the window (state's
+     * `Thumbnails`), with the app's icon in a corner. */
+    bool                      thumbnails;
 
     /** Mini-windows, @ref wlmaker_miniwindow_t::dlnode. */
     bs_dllist_t               miniwindows;
@@ -106,7 +111,13 @@ static struct wlr_buffer *_wlmaker_miniwindow_create_content(
     const char *app_id_ptr);
 static struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
     int size,
-    const char *title_ptr);
+    const char *title_ptr,
+    const char *app_id_ptr,
+    bool badge);
+static struct wlr_buffer *_wlmaker_miniwindow_render_thumbnail(
+    wlmaker_miniwindow_t *mw_ptr,
+    int max_width,
+    int max_height);
 static void _wlmaker_miniwindow_restore_idle(void *data_ptr);
 static void _wlmaker_miniwindow_element_destroy(wlmtk_element_t *element_ptr);
 static bool _wlmaker_miniwindow_pointer_button(
@@ -172,6 +183,8 @@ static const bspl_enum_desc_t _wlmaker_icon_area_sorts[] = {
 static const bspl_desc_t _wlmaker_icon_area_sort_desc[] = {
     BSPL_DESC_ENUM("Sort", false, wlmaker_icon_area_t, sort, sort, 0,
                    _wlmaker_icon_area_sorts),
+    BSPL_DESC_BOOL("Thumbnails", false, wlmaker_icon_area_t, thumbnails,
+                   thumbnails, false),
     BSPL_DESC_SENTINEL(),
 };
 
@@ -262,10 +275,21 @@ bool wlmaker_icon_area_set_state(
         !bspl_decode_dict(dict_ptr, _wlmaker_icon_area_desc, &positioning)) {
         bs_log(BS_WARNING, "Invalid 'IconArea' dict in state, ignoring.");
     }
+    bool thumbnails = icon_area_ptr->thumbnails;
     icon_area_ptr->sort = 0;
+    icon_area_ptr->thumbnails = false;
     if (NULL != dict_ptr &&
         !bspl_decode_dict(dict_ptr, _wlmaker_icon_area_sort_desc, icon_area_ptr)) {
         icon_area_ptr->sort = 0;
+        icon_area_ptr->thumbnails = false;
+    }
+    if (thumbnails != icon_area_ptr->thumbnails) {
+        for (bs_dllist_node_t *dlnode_ptr = icon_area_ptr->miniwindows.head_ptr;
+             NULL != dlnode_ptr;
+             dlnode_ptr = dlnode_ptr->next_ptr) {
+            _wlmaker_miniwindow_redraw(BS_CONTAINER_OF(
+                dlnode_ptr, wlmaker_miniwindow_t, dlnode));
+        }
     }
     wlmaker_pane_layout_t layout;
     wlmaker_pane_layout_decode(dict_ptr, &layout);
@@ -392,17 +416,42 @@ void _wlmaker_miniwindow_destroy(wlmaker_miniwindow_t *mw_ptr)
 /** Re-draws content and overlay, at the tile's current style. */
 void _wlmaker_miniwindow_redraw(wlmaker_miniwindow_t *mw_ptr)
 {
-    struct wlr_buffer *wlr_buffer_ptr = _wlmaker_miniwindow_create_content(
-        mw_ptr->super_tile.style.content_size,
-        wlmtk_window_get_app_id(mw_ptr->window_ptr));
-    if (NULL != wlr_buffer_ptr) {
-        wlmtk_buffer_set(&mw_ptr->content_buffer, wlr_buffer_ptr);
-        wlr_buffer_drop(wlr_buffer_ptr);
+    int size = mw_ptr->super_tile.style.size;
+    int content_size = mw_ptr->super_tile.style.content_size;
+    bool thumbnail = false;
+    struct wlr_buffer *wlr_buffer_ptr = NULL;
+    if (mw_ptr->icon_area_ptr->thumbnails) {
+        // Below the title bar, as large as the content.
+        int bar = 12 * size / 64;
+        wlr_buffer_ptr = _wlmaker_miniwindow_render_thumbnail(
+            mw_ptr, content_size, size - bar - (size - content_size) / 2);
+        thumbnail = NULL != wlr_buffer_ptr;
+        if (thumbnail) {
+            wlmtk_buffer_set(&mw_ptr->content_buffer, wlr_buffer_ptr);
+            wlmtk_element_set_position(
+                wlmtk_buffer_element(&mw_ptr->content_buffer),
+                (size - wlr_buffer_ptr->width) / 2,
+                bar + (size - bar - wlr_buffer_ptr->height) / 2);
+            wlr_buffer_drop(wlr_buffer_ptr);
+        }
+    }
+    if (!thumbnail) {
+        wlr_buffer_ptr = _wlmaker_miniwindow_create_content(
+            content_size, wlmtk_window_get_app_id(mw_ptr->window_ptr));
+        if (NULL != wlr_buffer_ptr) {
+            wlmtk_buffer_set(&mw_ptr->content_buffer, wlr_buffer_ptr);
+            wlmtk_element_set_position(
+                wlmtk_buffer_element(&mw_ptr->content_buffer),
+                (size - content_size) / 2, (size - content_size) / 2);
+            wlr_buffer_drop(wlr_buffer_ptr);
+        }
     }
 
     wlr_buffer_ptr = _wlmaker_miniwindow_create_overlay(
         mw_ptr->super_tile.style.size,
-        wlmtk_window_get_title(mw_ptr->window_ptr));
+        wlmtk_window_get_title(mw_ptr->window_ptr),
+        thumbnail ? wlmtk_window_get_app_id(mw_ptr->window_ptr) : NULL,
+        thumbnail);
     if (NULL != wlr_buffer_ptr) {
         wlmtk_buffer_set(&mw_ptr->overlay_buffer, wlr_buffer_ptr);
         wlr_buffer_drop(wlr_buffer_ptr);
@@ -477,10 +526,15 @@ struct wlr_buffer *_wlmaker_miniwindow_create_content(
 }
 
 /* ------------------------------------------------------------------------- */
-/** Draws the title bar along the tile's top, with the (truncated) title. */
+/**
+ * Draws the title bar along the tile's top, with the (truncated) title. With
+ * `badge`: The app's icon in the bottom right corner, over a thumbnail.
+ */
 struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
     int s,
-    const char *title_ptr)
+    const char *title_ptr,
+    const char *app_id_ptr,
+    bool badge)
 {
     struct wlr_buffer *wlr_buffer_ptr = bs_gfxbuf_create_wlr_buffer(s, s);
     if (NULL == wlr_buffer_ptr) return NULL;
@@ -519,8 +573,46 @@ struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
     cairo_move_to(cairo_ptr, 2.0 * s / 64.0, bar - 3.0 * s / 64.0);
     cairo_show_text(cairo_ptr, text);
 
+    char *icon_path_ptr = badge ? wlmaker_app_icon_find(app_id_ptr) : NULL;
+    if (NULL != icon_path_ptr) {
+        int icon_size = 0.42 * s;
+        cairo_surface_t *icon_ptr = wlmaker_app_icon_load(
+            icon_path_ptr, icon_size);
+        if (NULL != icon_ptr) {
+            cairo_set_source_surface(
+                cairo_ptr, icon_ptr, s - icon_size - 1, s - icon_size - 1);
+            cairo_paint(cairo_ptr);
+            cairo_surface_destroy(icon_ptr);
+        }
+    }
+    free(icon_path_ptr);
+
     cairo_destroy(cairo_ptr);
     return wlr_buffer_ptr;
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * Renders a picture of the minimized window. It is hidden: Its scene node is
+ * enabled just for rendering (no frame is drawn meanwhile).
+ *
+ * @return A buffer, to drop after use, or NULL if not available.
+ */
+struct wlr_buffer *_wlmaker_miniwindow_render_thumbnail(
+    wlmaker_miniwindow_t *mw_ptr,
+    int max_width,
+    int max_height)
+{
+    struct wlr_scene_node *node_ptr =
+        wlmtk_window_element(mw_ptr->window_ptr)->wlr_scene_node_ptr;
+    if (NULL == node_ptr) return NULL;
+    bool enabled = node_ptr->enabled;
+    if (!enabled) wlr_scene_node_set_enabled(node_ptr, true);
+    struct wlr_buffer *buffer_ptr = wlmaker_task_list_render_thumbnail(
+        mw_ptr->icon_area_ptr->server_ptr, mw_ptr->window_ptr,
+        max_width, max_height);
+    if (!enabled) wlr_scene_node_set_enabled(node_ptr, false);
+    return buffer_ptr;
 }
 
 /* ------------------------------------------------------------------------- */
