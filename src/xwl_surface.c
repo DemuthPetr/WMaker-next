@@ -64,6 +64,10 @@ struct _wlmaker_xwl_surface_t {
     struct wl_listener        request_minimize_listener;
     /** A minimize request that came before the window was mapped. */
     bool                      minimize_on_map;
+    /** Listener for `request_fullscreen` signal of `wlr_xwayland_surface`. */
+    struct wl_listener        request_fullscreen_listener;
+    /** Listener for `request_maximize` signal of `wlr_xwayland_surface`. */
+    struct wl_listener        request_maximize_listener;
     /** Listener for `set_class` signal of `wlr_xwayland_surface`. */
     struct wl_listener        set_class_listener;
 
@@ -119,6 +123,12 @@ static void _xwl_surface_handle_request_configure(
     struct wl_listener *listener_ptr,
     void *data_ptr);
 static void _xwl_surface_handle_request_minimize(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _xwl_surface_handle_request_fullscreen(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _xwl_surface_handle_request_maximize(
     struct wl_listener *listener_ptr,
     void *data_ptr);
 static void _xwl_surface_handle_set_class(
@@ -232,6 +242,14 @@ wlmaker_xwl_surface_t *wlmaker_xwl_surface_create(
         &xwl_surface_ptr->request_minimize_listener,
         _xwl_surface_handle_request_minimize);
     wlmtk_util_connect_listener_signal(
+        &wlr_xwayland_surface_ptr->events.request_fullscreen,
+        &xwl_surface_ptr->request_fullscreen_listener,
+        _xwl_surface_handle_request_fullscreen);
+    wlmtk_util_connect_listener_signal(
+        &wlr_xwayland_surface_ptr->events.request_maximize,
+        &xwl_surface_ptr->request_maximize_listener,
+        _xwl_surface_handle_request_maximize);
+    wlmtk_util_connect_listener_signal(
         &wlr_xwayland_surface_ptr->events.set_class,
         &xwl_surface_ptr->set_class_listener,
         _xwl_surface_handle_set_class);
@@ -282,6 +300,8 @@ void wlmaker_xwl_surface_destroy(wlmaker_xwl_surface_t *xwl_surface_ptr)
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->dissociate_listener);
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->associate_listener);
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->set_class_listener);
+    wlmtk_util_disconnect_listener(&xwl_surface_ptr->request_maximize_listener);
+    wlmtk_util_disconnect_listener(&xwl_surface_ptr->request_fullscreen_listener);
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->request_minimize_listener);
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->request_configure_listener);
     wlmtk_util_disconnect_listener(&xwl_surface_ptr->destroy_listener);
@@ -360,6 +380,52 @@ void _xwl_surface_handle_request_minimize(
     }
     wlr_xwayland_surface_set_minimized(
         event_ptr->surface, wlmtk_window_is_minimized(window_ptr));
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * Handler for the `request_fullscreen` event of `struct wlr_xwayland_surface`:
+ * The client changed _NET_WM_STATE_FULLSCREEN. Unmapped windows get it on map.
+ *
+ * @param listener_ptr
+ * @param data_ptr
+ */
+void _xwl_surface_handle_request_fullscreen(
+    struct wl_listener *listener_ptr,
+    __UNUSED__ void *data_ptr)
+{
+    wlmaker_xwl_surface_t *xwl_surface_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_xwl_surface_t, request_fullscreen_listener);
+    wlmtk_window_t *window_ptr = xwl_surface_ptr->window_ptr;
+    if (NULL == window_ptr || NULL == wlmtk_window_get_workspace(window_ptr)) {
+        return;
+    }
+    wlmtk_window_request_fullscreen(
+        window_ptr, xwl_surface_ptr->wlr_xwayland_surface_ptr->fullscreen);
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * Handler for the `request_maximize` event of `struct wlr_xwayland_surface`:
+ * The client changed _NET_WM_STATE_MAXIMIZED_*. Unmapped windows get it on
+ * map.
+ *
+ * @param listener_ptr
+ * @param data_ptr
+ */
+void _xwl_surface_handle_request_maximize(
+    struct wl_listener *listener_ptr,
+    __UNUSED__ void *data_ptr)
+{
+    wlmaker_xwl_surface_t *xwl_surface_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_xwl_surface_t, request_maximize_listener);
+    wlmtk_window_t *window_ptr = xwl_surface_ptr->window_ptr;
+    if (NULL == window_ptr || NULL == wlmtk_window_get_workspace(window_ptr)) {
+        return;
+    }
+    struct wlr_xwayland_surface *s = xwl_surface_ptr->wlr_xwayland_surface_ptr;
+    wlmtk_window_request_maximized(
+        window_ptr, s->maximized_horz || s->maximized_vert);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -795,6 +861,11 @@ void _xwl_surface_handle_surface_map(
         xwl_surface_ptr->minimize_on_map = false;
         wlmtk_window_request_minimize(xwl_surface_ptr->window_ptr);
         wlr_xwayland_surface_set_minimized(s, true);
+    } else if (s->fullscreen) {
+        // Mapped with _NET_WM_STATE_FULLSCREEN, eg. a video player's window.
+        wlmtk_window_request_fullscreen(xwl_surface_ptr->window_ptr, true);
+    } else if (s->maximized_horz || s->maximized_vert) {
+        wlmtk_window_request_maximized(xwl_surface_ptr->window_ptr, true);
     }
 }
 
@@ -1087,6 +1158,8 @@ void fake_init_wlr_xwayland_surface(
     wl_signal_init(&wlr_xwayland_surface_ptr->events.destroy);
     wl_signal_init(&wlr_xwayland_surface_ptr->events.request_configure);
     wl_signal_init(&wlr_xwayland_surface_ptr->events.request_minimize);
+    wl_signal_init(&wlr_xwayland_surface_ptr->events.request_fullscreen);
+    wl_signal_init(&wlr_xwayland_surface_ptr->events.request_maximize);
     wl_signal_init(&wlr_xwayland_surface_ptr->events.set_class);
     wl_signal_init(&wlr_xwayland_surface_ptr->events.associate);
     wl_signal_init(&wlr_xwayland_surface_ptr->events.dissociate);
