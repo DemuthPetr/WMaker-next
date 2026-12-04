@@ -116,6 +116,9 @@ const char *wlmaker_action_config_dict_key = "KeyBindings";
 const bspl_enum_desc_t wlmaker_action_desc[] = {
     BSPL_ENUM("None", WLMAKER_ACTION_NONE),
     BSPL_ENUM("Quit", WLMAKER_ACTION_QUIT),
+    BSPL_ENUM("Suspend", WLMAKER_ACTION_SUSPEND),
+    BSPL_ENUM("Reboot", WLMAKER_ACTION_REBOOT),
+    BSPL_ENUM("PowerOff", WLMAKER_ACTION_POWER_OFF),
     BSPL_ENUM("LockScreen", WLMAKER_ACTION_LOCK_SCREEN),
     BSPL_ENUM("InhibitLockBegin", WLMAKER_ACTION_LOCK_INHIBIT_BEGIN),
     BSPL_ENUM("InhibitLockEnd", WLMAKER_ACTION_LOCK_INHIBIT_END),
@@ -275,6 +278,27 @@ void wlmaker_action_execute(wlmaker_server_t *server_ptr,
         break;
 
     case WLMAKER_ACTION_QUIT:
+        wlmaker_server_quit(server_ptr);
+        break;
+
+    case WLMAKER_ACTION_SUSPEND:
+        // Locked on waking up. (systemd-logind lets the session's user.)
+        if (NULL != server_ptr->idle_monitor_ptr) {
+            wlmaker_idle_monitor_lock(server_ptr->idle_monitor_ptr);
+        }
+        argv = (const char*[]){ "/bin/sh", "-c", "systemctl suspend", NULL };
+        wlmaker_subprocess_monitor_run(
+            server_ptr->monitor_ptr,
+            bs_subprocess_create(argv[0], argv, NULL));
+        break;
+
+    case WLMAKER_ACTION_REBOOT:
+    case WLMAKER_ACTION_POWER_OFF:
+        // As Quit: The applications close first. Then wmaker-next runs this,
+        // as it exits.
+        server_ptr->after_quit_command_ptr =
+            WLMAKER_ACTION_REBOOT == action ?
+            "systemctl reboot" : "systemctl poweroff";
         wlmaker_server_quit(server_ptr);
         break;
 

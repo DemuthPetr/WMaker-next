@@ -200,6 +200,8 @@ struct _wlmaker_server_t {
     wlmaker_root_menu_t       *root_menu_ptr;
     /** Window list menu (middle-click on the desktop). */
     wlmaker_window_list_t     *window_list_ptr;
+    /** Command to run once quit (eg. "systemctl reboot"), or NULL. */
+    const char                *after_quit_command_ptr;
     /** The overview ("Exposé"): All windows, side by side. */
     wlmaker_overview_t        *overview_ptr;
     /** Context menu at the pointer: Dock launchers, clip. */

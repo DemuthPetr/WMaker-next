@@ -34,6 +34,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <wayland-server-core.h>
 /// Use non-stable features of wlroots.
 #define WLR_USE_UNSTABLE
@@ -1157,6 +1158,8 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
     if (NULL != wlmaker_dock_ptr) wlmaker_dock_destroy(wlmaker_dock_ptr);
     wlmaker_action_unbind_keys(wlmaker_action_handle_ptr);
     bspl_array_unref(server_ptr->root_menu_array_ptr);
+    // Reboot or power off: Once all is closed. (A static string.)
+    const char *after_quit_command_ptr = server_ptr->after_quit_command_ptr;
     wlmaker_server_destroy(server_ptr);
 
     bs_subprocess_t *sp_ptr;
@@ -1172,6 +1175,13 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
     free(wlmaker_arg_config_file_ptr);
     free(wlmaker_arg_state_file_ptr);
     regfree(&wlmaker_wlr_log_regex);
+
+    if (NULL != after_quit_command_ptr) {
+        bs_log(BS_INFO, "Running \"%s\".", after_quit_command_ptr);
+        execl("/bin/sh", "sh", "-c", after_quit_command_ptr, (char *)NULL);
+        bs_log(BS_ERROR | BS_ERRNO, "Failed execl(\"/bin/sh\", ..., \"%s\")",
+               after_quit_command_ptr);
+    }
     return rv;
 }
 
