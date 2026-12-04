@@ -660,7 +660,7 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    wlclient_t *wlclient_ptr = wlclient_create("wlmaker.wlmbattery");
+    wlclient_t *wlclient_ptr = wlclient_create("wmaker-next.wlmbattery");
     if (NULL == wlclient_ptr) {
         wlm_power_supply_destroy(ps);
         return EXIT_FAILURE;

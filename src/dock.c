@@ -736,7 +736,7 @@ bool _wlmaker_dock_save(wlmaker_dock_t *dock_ptr)
         !bspl_dict_add(root_ptr, "Dock",
                        bspl_object_from_dict(new_dock_ptr))) goto done;
 
-    const char *header = "// Written by wlmaker (dock order).\n";
+    const char *header = "// Written by WMaker-Next (dock order).\n";
     if (!bs_dynbuf_append(&dynbuf, header, strlen(header)) ||
         !bspl_object_write_indented(
             bspl_object_from_dict(root_ptr), &dynbuf, 2, 0) ||
@@ -782,7 +782,7 @@ void test_create_destroy(bs_test_t *test_ptr)
     wlmaker_server_t server = {
         .wlr_scene_ptr = wlr_scene_ptr,
         .wl_display_ptr = wl_display_create(),
-        .files_ptr = wlmaker_files_create("wlmaker"),
+        .files_ptr = wlmaker_files_create("wmaker-next"),
     };
     BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, server.files_ptr);
     BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, server.wl_display_ptr);

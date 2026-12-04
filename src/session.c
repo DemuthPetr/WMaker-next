@@ -182,7 +182,7 @@ bool wlmaker_session_save(wlmaker_session_t *session_ptr)
         free(path_ptr);
         return false;
     }
-    fprintf(f, "// Written by wlmaker: Windows of the last session.\n"
+    fprintf(f, "// Written by WMaker-Next: Windows of the last session.\n"
             "{\n  Windows = (\n");
 
     int n = 0, index = 0;
@@ -249,11 +249,11 @@ char *_wlmaker_session_path(void)
 {
     const char *config_ptr = getenv("XDG_CONFIG_HOME");
     if (NULL != config_ptr && '\0' != *config_ptr) {
-        return bs_strdupf("%s/wlmaker/Session.plist", config_ptr);
+        return bs_strdupf("%s/wmaker-next/Session.plist", config_ptr);
     }
     const char *home_ptr = getenv("HOME");
     if (NULL == home_ptr) return NULL;
-    return bs_strdupf("%s/.config/wlmaker/Session.plist", home_ptr);
+    return bs_strdupf("%s/.config/wmaker-next/Session.plist", home_ptr);
 }
 
 /* ------------------------------------------------------------------------- */

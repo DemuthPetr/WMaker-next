@@ -107,7 +107,7 @@ static const bs_arg_t wlmaker_args[] = {
 #endif  // defined(WLMAKER_HAVE_XWAYLAND)
     BS_ARG_STRING(
         "config_file",
-        "Optional: Path to a configuration file. If not provided, wlmaker "
+        "Optional: Path to a configuration file. If not provided, wmaker-next "
         "will scan default paths for a configuration file, or fall back to "
         "a built-in configuration.",
         NULL,
@@ -115,20 +115,20 @@ static const bs_arg_t wlmaker_args[] = {
     BS_ARG_STRING(
         "state_file",
         "Optional: Path to a state file, with state of workspaces, dock and "
-        "clips configured. If not provided, wlmaker will scan default paths "
+        "clips configured. If not provided, wmaker-next will scan default paths "
         "for a state file, or fall back to a built-in default.",
         NULL,
         &wlmaker_arg_state_file_ptr),
     BS_ARG_STRING(
         "theme_file",
         "Optional: Path to a \"theme\" file, configuring the visual style for "
-        "elements. If not provided, wlmaker will use a built-in default theme.",
+        "elements. If not provided, wmaker-next will use a built-in default theme.",
         NULL,
         &wlmaker_arg_theme_file_ptr),
     BS_ARG_STRING(
         "root_menu_file",
         "Optional: Path to a file describing the root menu. If not provided, "
-        "wlmaker will use a built-in definition for the root menu.",
+        "wmaker-next will use a built-in definition for the root menu.",
         NULL,
         &wlmaker_arg_root_menu_file_ptr),
     BS_ARG_ENUM(
@@ -140,7 +140,7 @@ static const bs_arg_t wlmaker_args[] = {
     BS_ARG_BOOL(
         "bind_with_logo",
         "Optional: Whether to add 'Logo' as modifier to each key binding. "
-        "Useful to test key bindings in wlmaker when running as a Wayland "
+        "Useful to test key bindings in wmaker-next when running as a Wayland "
         "or X11 client. Disabled by default.",
         false,
         &wlmaker_server_options.bind_with_logo),
@@ -957,7 +957,7 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
             bs_arg_print_usage(stdout, wlmaker_args);
             return EXIT_SUCCESS;
         } else if (0 == strcmp(argv[i], "--version")) {
-            fprintf(stdout, "wlmaker version %s.%s (%s)\n",
+            fprintf(stdout, "wmaker-next version %s.%s (%s)\n",
                     wlmaker_version_major,
                     wlmaker_version_minor,
                     wlmaker_version_full);
@@ -967,15 +967,15 @@ int main(__UNUSED__ int argc, __UNUSED__ const char **argv)
             return EXIT_FAILURE;
         }
     }
-    bs_log(BS_INFO, "Starting wlmaker %s.%s (%s)",
+    bs_log(BS_INFO, "Starting WMaker-Next %s.%s (%s)",
            wlmaker_version_major,
            wlmaker_version_minor,
            wlmaker_version_full);
 
-    wlmaker_files_t *files_ptr = wlmaker_files_create("wlmaker");
+    wlmaker_files_t *files_ptr = wlmaker_files_create("wmaker-next");
     wlmaker_files_ptr = files_ptr;
     if (NULL == files_ptr) {
-        bs_log(BS_ERROR, "Failed wlmaker_files_create(\"wlmaker\")");
+        bs_log(BS_ERROR, "Failed wlmaker_files_create(\"wmaker-next\")");
         return EXIT_FAILURE;
     }
 

@@ -1,6 +1,6 @@
-# Build Wayland Maker
+# Build WMaker-Next
 
-Wayland Maker is developed and tested primarily on Debian, hence we're using
+WMaker-Next is developed and tested primarily on Debian, hence we're using
 package names and versions as found on that distribution. The code is aimed to
 compile well on **Debian Trixie** using pre-compiled libraries; with detailed
 build intructions just below.
@@ -38,18 +38,18 @@ apt-get install -y \
 See the [github build workflow](../.github/workflows/build-for-linux.yml)
 as reference.
 
-### Get Wayland Maker
+### Get WMaker-Next
 
 ```
-git clone https://github.com/phkaeser/wlmaker.git
-(cd wlmaker && git submodule update --init submodules/)
+git clone https://github.com/DemuthPetr/WMaker-next.git
+(cd WMaker-next && git submodule update --init submodules/)
 ```
 
 Run the commands below from the directory you cloned the source into.
 
-### Configure, build and install Wayland Maker
+### Configure, build and install WMaker-Next
 
-Wayland Maker and tools will be installed to `${HOME}/.local`:
+WMaker-Next and tools will be installed to `${HOME}/.local`:
 
 ```bash
 cmake -DCMAKE_INSTALL_PREFIX="${HOME}/.local" -B build/
@@ -66,15 +66,15 @@ built & installed. See the [github build workflow for
 Bookworm](../.github/workflows/build-for-bookworm-wlroots-018.yml) as reference
 and for the list of packages.
 
-### Get Wayland Maker
+### Get WMaker-Next
 
 ```
-git clone https://github.com/phkaeser/wlmaker.git
+git clone https://github.com/DemuthPetr/WMaker-next.git
 ```
 
 ### Get, build and install dependencies
 
-Wayland Maker is still in development and is depending on a set of rapidly
+WMaker-Next is still in development and is depending on a set of rapidly
 evolving libraries. To keep the API between code and dependencies synchronized,
 some dependencies are included as github submodules. Here's how to configure
 and build these.
@@ -93,7 +93,7 @@ git submodule update --init --checkout --recursive --merge
  make)
 ```
 
-## Configure, build and install Wayland Maker
+## Configure, build and install WMaker-Next
 
 ```bash
 LD_LIBRARY_PATH="${HOME}/.local/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
@@ -115,7 +115,7 @@ environment. See [running instructions](RUN.md) for more details.
 ```bash
 LD_LIBRARY_PATH="${HOME}/.local/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
 PKG_CONFIG_PATH="${HOME}/.local/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/pkgconfig/:${HOME}/.local/share/pkgconfig/" \
-${HOME}/.local/bin/wlmaker
+${HOME}/.local/bin/wmaker-next
 ```
 
 Please report if something doesn´t work for you.

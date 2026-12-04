@@ -169,9 +169,9 @@ static const bspl_desc_t _wlmbe_outputs_state_desc[] = {
 static const double _wlmbke_backend_magnification = 1.0905077326652577;
 
 /** The window title to set, when on a Wayland backend. */
-static const char *_wlmbe_wl_title = "wlmaker";
+static const char *_wlmbe_wl_title = "WMaker-Next";
 /** The application ID to set, when on a Wayland backend. */
-static const char *_wlmbe_wl_app_id = "wlmaker";
+static const char *_wlmbe_wl_app_id = "wmaker-next";
 
 /* == Exported methods ===================================================== */
 

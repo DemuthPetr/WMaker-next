@@ -1437,9 +1437,9 @@ int wlm_graph_app_run(
     // Initialize graph pixels (malloc leaves garbage, need opaque black).
     _wlm_graph_rebuild_from_samples(graph_state, config->accumulate_mode);
 
-    // Build wlclient app ID: "wlmaker.<app_name>".
+    // Build wlclient app ID: "wmaker-next.<app_name>".
     char wlclient_app_id[64];
-    snprintf(wlclient_app_id, sizeof(wlclient_app_id), "wlmaker.%s", config->app_name);
+    snprintf(wlclient_app_id, sizeof(wlclient_app_id), "wmaker-next.%s", config->app_name);
 
     wlclient_t * const wlclient_ptr = wlclient_create(wlclient_app_id);
     if (NULL == wlclient_ptr) {

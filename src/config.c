@@ -131,7 +131,7 @@ bspl_dict_t *wlmaker_config_load(
     // it; a reload (SIGHUP) keeps what it has.
     bspl_object_t *object_ptr = wlmaker_config_object_load(
         files_ptr,
-        "wlmaker config",
+        "wmaker-next config",
         fname_ptr,
         "Config.plist",
         embedded_binary_default_configuration_data,
@@ -150,7 +150,7 @@ bspl_dict_t *wlmaker_state_load(
     // it; a reload (SIGHUP) keeps what it has.
     bspl_object_t *object_ptr = wlmaker_config_object_load(
         files_ptr,
-        "wlmaker state",
+        "wmaker-next state",
         fname_ptr,
         "State.plist",
         embedded_binary_default_state_data,

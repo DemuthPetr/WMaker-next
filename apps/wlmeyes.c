@@ -259,7 +259,7 @@ int main(int argc, const char **argv)
         return EXIT_FAILURE;
     }
 
-    wlclient_ptr = wlclient_create("wlmaker.wlmeyes");
+    wlclient_ptr = wlclient_create("wmaker-next.wlmeyes");
     if (NULL == wlclient_ptr) return EXIT_FAILURE;
 
     _key_listener.notify = _handle_key;
@@ -268,7 +268,7 @@ int main(int argc, const char **argv)
     if (wlclient_xdg_supported(wlclient_ptr)) {
         wlclient_xdg_toplevel_t *toplevel_ptr = wlclient_xdg_toplevel_create(
             wlclient_ptr,
-            "wlmaker Toplevel Example",
+            "WMaker-Next Toplevel Example",
             toplevel_width,
             toplevel_height);
         if (NULL == toplevel_ptr) {

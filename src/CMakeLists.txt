@@ -179,6 +179,8 @@ add_executable(
   wlmaker
   wlmaker.c)
 add_dependencies(wlmaker wlmaker_lib)
+# Installed as 'wmaker-next'. (The target keeps upstream's name.)
+set_target_properties(wlmaker PROPERTIES OUTPUT_NAME wmaker-next)
 target_compile_options(
   wlmaker PRIVATE
   "${WAYLAND_SERVER_CFLAGS}"

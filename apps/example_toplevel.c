@@ -86,7 +86,7 @@ static bool _callback(bs_gfxbuf_t *gfxbuf_ptr, void *ud_ptr)
         cairo_ptr,
         100,
         200 + 100 * sin(1.5e-9 * bs_mono_nsec() - ns_base));
-    cairo_show_text(cairo_ptr, "wlmaker Toplevel Example");
+    cairo_show_text(cairo_ptr, "WMaker-Next Toplevel Example");
 
     cairo_destroy(cairo_ptr);
 
@@ -143,7 +143,7 @@ int main(__UNUSED__ int argc, __UNUSED__ char **argv)
 
     if (wlclient_xdg_supported(wlclient_ptr)) {
         wlclient_xdg_toplevel_t *toplevel_ptr = wlclient_xdg_toplevel_create(
-            wlclient_ptr, "wlmaker Toplevel Example", 640, 400);
+            wlclient_ptr, "WMaker-Next Toplevel Example", 640, 400);
         wlclient_xdg_decoration_set_server_side(toplevel_ptr, true);
 
         wlclient_xdg_toplevel_register_ready_callback(

@@ -19,106 +19,106 @@ embedbinary_add_library(
   "theme"
   "${CMAKE_CURRENT_SOURCE_DIR}/Themes/Default.plist")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.desktop"
   @ONLY)
 # Install to both wayland-sessions/ and applications/ -- it can run in windowed
 # mode.
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/wayland-sessions")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmbattery.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmbattery.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmbattery.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmbattery.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmbattery.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmbattery.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmclock.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmclock.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmclock.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmclock.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmclock.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmclock.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmcpugraph.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmcpugraph.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmcpugraph.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmcpugraph.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmcpugraph.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmcpugraph.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmnetgraph.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmnetgraph.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmnetgraph.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmnetgraph.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmnetgraph.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmnetgraph.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmmemgraph.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmmemgraph.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmmemgraph.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmmemgraph.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmmemgraph.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmmemgraph.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/wlmaker.wlmeyes.desktop.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmeyes.desktop"
+  "${CMAKE_CURRENT_SOURCE_DIR}/wmaker-next.wlmeyes.desktop.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmeyes.desktop"
   @ONLY)
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmeyes.desktop"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmeyes.desktop"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 find_program(DESKTOP_FILE_VALIDATOR NAMES desktop-file-validate OPTIONAL)
 if(DESKTOP_FILE_VALIDATOR)
   add_test(
     NAME wlmaker_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmaker_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmbattery_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmbattery.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmbattery.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmbattery_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmclock_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmclock.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmclock.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmclock_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmcpugraph_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmcpugraph.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmcpugraph.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmcpugraph_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmnetgraph_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmnetgraph.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmnetgraph.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmnetgraph_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmmemgraph_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmmemgraph.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmmemgraph.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmmemgraph_desktop_test
     PROPERTY FAIL_REGULAR_EXPRESSION " error: ")
   add_test(
     NAME wlmeyes_desktop_test
-    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wlmaker.wlmeyes.desktop")
+    COMMAND "${DESKTOP_FILE_VALIDATOR}" "${CMAKE_CURRENT_BINARY_DIR}/wmaker-next.wlmeyes.desktop")
   # We also want to report errors that are not "fatal" yet.
   set_property(
     TEST wlmeyes_desktop_test
@@ -131,7 +131,7 @@ find_program(APPSTREAMCLI NAMES appstreamcli OPTIONAL)
 if(APPSTREAMCLI)
   add_test(
     NAME wlmaker_metainfo_test
-    COMMAND "${APPSTREAMCLI}" validate "${CMAKE_CURRENT_SOURCE_DIR}/org.wlmaker.wlmaker.metainfo.xml")
+    COMMAND "${APPSTREAMCLI}" validate "${CMAKE_CURRENT_SOURCE_DIR}/io.github.demuthpetr.wmaker-next.metainfo.xml")
 else()
   message(STATUS "Skipping AppStream metadata validation -- `appstreamcli` not found")
 endif()
@@ -166,16 +166,16 @@ if(PLDES)
     PROPERTY FAIL_REGULAR_EXPRESSION "${pldes_failure_regex}")
 endif()
 install(FILES
-  "wlmaker.svg"
+  "wmaker-next.svg"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps")
 install(FILES
-  "wlmaker-48x48.png"
+  "wmaker-next-48x48.png"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/48x48/apps"
-  RENAME "wlmaker.png")
+  RENAME "wmaker-next.png")
 install(FILES
-  "wlmaker-64x64.png"
+  "wmaker-next-64x64.png"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64/apps"
-  RENAME "wlmaker.png")
+  RENAME "wmaker-next.png")
 install(FILES
   "wlmbattery-64x64.png"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64/apps"
@@ -201,21 +201,21 @@ install(FILES
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64/apps"
   RENAME "wlmeyes.png")
 install(FILES
-  "wlmaker/icons/chrome-56x56.png"
-  "wlmaker/icons/chromium-56x56.png"
-  "wlmaker/icons/clip-56x56.png"
-  "wlmaker/icons/firefox-56x56.png"
-  "wlmaker/icons/show-desktop-56x56.png"
-  "wlmaker/icons/terminal-56x56.png"
-  DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/wlmaker/icons")
+  "wmaker-next/icons/chrome-56x56.png"
+  "wmaker-next/icons/chromium-56x56.png"
+  "wmaker-next/icons/clip-56x56.png"
+  "wmaker-next/icons/firefox-56x56.png"
+  "wmaker-next/icons/show-desktop-56x56.png"
+  "wmaker-next/icons/terminal-56x56.png"
+  DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/wmaker-next/icons")
 install(
   FILES
   "Themes/Default.plist"
   "Themes/Debian.plist"
   "Themes/DebianLarger.plist"
   "Themes/DebianDouble.plist"
-  DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/wlmaker/Themes")
+  DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/wmaker-next/Themes")
 
 install(
-  FILES "org.wlmaker.wlmaker.metainfo.xml"
+  FILES "io.github.demuthpetr.wmaker-next.metainfo.xml"
   DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo")

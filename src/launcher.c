@@ -285,14 +285,14 @@ wlmaker_launcher_t *wlmaker_launcher_create_from_plist(
     free(p);
     if (NULL == launcher_ptr->resolved_icon_path_ptr) {
         bs_log(BS_ERROR,
-               "Failed to locate \"icons/%s\" in ${XDG_DATA_DIRS}/wlmaker",
+               "Failed to locate \"icons/%s\" in ${XDG_DATA_DIRS}/wmaker-next",
                launcher_ptr->icon_path_ptr);
 #ifndef WLMAKER_SOURCE_DIR
         wlmaker_launcher_destroy(launcher_ptr);
         return NULL;
 #else
         launcher_ptr->resolved_icon_path_ptr = bs_strdupf(
-            WLMAKER_SOURCE_DIR "/share/wlmaker/icons/%s",
+            WLMAKER_SOURCE_DIR "/share/wmaker-next/icons/%s",
             launcher_ptr->icon_path_ptr);
         if (NULL == launcher_ptr->resolved_icon_path_ptr) {
             wlmaker_launcher_destroy(launcher_ptr);
@@ -1079,7 +1079,7 @@ void test_create_from_plist(bs_test_t *test_ptr)
         bspl_create_object_from_plist_string(plist_ptr));
     BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, dict_ptr);
 
-    wlmaker_files_t *files_ptr = wlmaker_files_create("wlmaker");
+    wlmaker_files_t *files_ptr = wlmaker_files_create("wmaker-next");
     BS_TEST_VERIFY_NEQ_OR_RETURN(test_ptr, NULL, files_ptr);
 
     wlmaker_launcher_t *launcher_ptr = wlmaker_launcher_create_from_plist(

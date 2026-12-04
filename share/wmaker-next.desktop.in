@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=WaylandMaker
+Name=WMaker-Next
 Comment=A Wayland compositor inspired by Window Maker
-Exec=@CMAKE_INSTALL_PREFIX@/bin/wlmaker
+Exec=@CMAKE_INSTALL_PREFIX@/bin/wmaker-next
 Type=Application
-Icon=wlmaker
+Icon=wmaker-next

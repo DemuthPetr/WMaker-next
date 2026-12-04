@@ -201,7 +201,7 @@ int main(__UNUSED__ int argc, __UNUSED__ char **argv)
 {
     bs_log_severity = BS_DEBUG;
 
-    wlclient_t *wlclient_ptr = wlclient_create("wlmaker.wlmeyes");
+    wlclient_t *wlclient_ptr = wlclient_create("wmaker-next.wlmclock");
     if (NULL == wlclient_ptr) return EXIT_FAILURE;
 
     if (wlclient_icon_supported(wlclient_ptr)) {

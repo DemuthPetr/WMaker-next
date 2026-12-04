@@ -59,7 +59,7 @@ if(DOXYGEN_FOUND)
     COPY "${PROJECT_SOURCE_DIR}/tests/data/toolkit/primitive_minimize_icon.png"
     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/html")
   file(
-    COPY "${PROJECT_SOURCE_DIR}/share/wlmaker.svg"
+    COPY "${PROJECT_SOURCE_DIR}/share/wmaker-next.svg"
     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/html")
 else()
   message(NOTICE "Doxygen not found. Not adding 'doc' target to generate API documentation.")

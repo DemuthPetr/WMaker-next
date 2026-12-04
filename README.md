@@ -1,7 +1,13 @@
-# <img src="share/wlmaker.svg" style="height: 1.1em; width: 1.1em;" align="top"> WaylandMaker - wlmaker
+# <img src="share/wmaker-next.svg" style="height: 1.1em; width: 1.1em;" align="top"> WMaker-Next
 
 A [Wayland](https://wayland.freedesktop.org/) compositor inspired by
 [Window Maker](https://www.windowmaker.org/).
+
+WMaker-Next is a fork of [wlmaker](https://github.com/phkaeser/wlmaker)
+(WaylandMaker) by Philipp Kaeser, which it builds on and keeps in step with.
+Thank you, Philipp! For wlmaker itself, its releases and its documentation,
+see [its project page](https://github.com/phkaeser/wlmaker) and
+[manual](http://phkaeser.github.io/wlmaker).
 
 Key features:
 
@@ -13,44 +19,34 @@ Key features:
 
 How it looks, running in a window using the default theme:
 
-![Screenshot of wlmaker running in a window](doc/wlmaker-default-screenshot.png)
+![Screenshot of WMaker-Next running in a window](doc/wlmaker-default-screenshot.png)
 
-### Current status
+### What WMaker-Next adds
 
-**Early access**: Wayland Maker covers elementary compositor functionality on single-monitor output. Please report what's missing or broken!
+* Minimizing windows to an icon area, as Window Maker's mini-windows.
+* Alt+Tab switcher in a stable order, with optional window thumbnails.
+* Exposé: all windows side by side, with a search bar. On a key (eg.
+  Logo+Tab) or a hot corner.
+* Panes (dock, clip, icon area) placed at any edge, corner or centered, above
+  or below the windows; maximized windows keep clear of them.
+* Window snapping and tiling to halves and quarters; a geometry box while
+  moving or resizing.
+* Wallpapers per workspace; a primary display; tooltips.
+* Saving and restoring the session's applications; a graceful logout that
+  lets applications save their state.
+* `xdg-activation`, virtual pointer & keyboard, screen capture for
+  screenshot tools, better XWayland window positions, and many fixes.
 
-See [here](doc/FEATURES.md) for a detailed list of implemented or planned
-features, or the [roadmap](doc/ROADMAP.md) for what's planned for the upcoming
-versions.
-
-Highlights for current version ([0.8.1](https://github.com/phkaeser/wlmaker/releases/tag/v0.8.1)):
-
-* *new* Bugfixes ([#509](https://github.com/phkaeser/wlmaker/issues/509), [#508](https://github.com/phkaeser/wlmaker/issues/508), [#504](https://github.com/phkaeser/wlmaker/issues/504))
-* Support to change Theme while running, shown in the root menu.
-* Window placement.
-* DockApp (`wlmbattery`) to show laptop battery and power status.
-* Improved Touchpad support: Configuration options, and right-click emulation.
-* Various bug fixes ([#449](https://github.com/phkaeser/wlmaker/issues/449), [#475](https://github.com/phkaeser/wlmaker/issues/475), [495](https://github.com/phkaeser/wlmaker/issues/495)).
-* Builds with [wlroots 0.18, 0.19 and 0.20](https://gitlab.freedesktop.org/wlroots/wlroots/-/tags).
-* Support for multiple outputs, configuable through `wlr-output-management-unstable-v1` protocol (eg. `wlr-randr`, `wdisplays`).
-* [Root menu](https://phkaeser.github.io/wlmaker/root_menu.html) can be generated from XDG repository ([#90](https://github.com/phkaeser/wlmaker/issues/90), eg. `wlmtool` or `wmmenugen`), and can be navigated by keyboard.
-* Screen saver support, through `ext-session-lock-v1` and `idle-inhibit-unstable-v1` protocols.
-* Hot corners with configurable actions, default to 'lock' or 'inhibit' locking.
-* Configurable through plist text files: [base configuration](etc/Config.plist),
-  [style](share/Themes/Default.plist), [root menu](etc/RootMenu.plist) and
-  [docks & workspaces](etc/State.plist).
-* wlr layer shell support (`wlr-layer-shell-unstable-v1`), fully implemented & tested.
-* Appearance matches Window Maker: Decorations, dock, clip.
-* Support for Wayland XDG shell (mostly complete. Bug reports welcome).
-* Initial support for X11 applications (positioning and specific modes are missing).
-  Use `--start_xwayland` argument to enable XWayland, it's off by default.
-* DockApps (`apps/wlmclock`, `apps/wlmbattery`, `apps/wlmcpugraph`, ...).
+The installed program is `wmaker-next`. It reads its configuration from
+`~/.config/wmaker-next/` (`Config.plist`, `State.plist`, `RootMenu.plist`)
+and its data from `${XDG_DATA_DIRS}/wmaker-next/`.
 
 ### All the details?
 
-See http://phkaeser.github.io/wlmaker for:
+wlmaker's manual applies to WMaker-Next too: http://phkaeser.github.io/wlmaker,
+for:
 
-* How to configure wlmaker.
+* How to configure it (the files are the same, in `~/.config/wmaker-next/`).
 * Startup options.
 * Supported Wayland protocols.
 
@@ -60,18 +56,15 @@ See http://phkaeser.github.io/wlmaker for:
   for a step-by-step guide.
 
 * Once compiled, see the [these instructions](doc/RUN.md) on how to run
-  Wayland Maker in a window or standalone, and to configure it for your needs.
-
-* Alternatively, use a pre-built package:
-
-  [![Packaging status](https://repology.org/badge/vertical-allrepos/wlmaker.svg)](https://repology.org/project/wlmaker/versions)
+  WMaker-Next in a window or standalone, and to configure it for your needs.
 
 ## Contributing
 
-Contributions, help and bug reports are highly welcome! See
+Bug reports for WMaker-Next are welcome in this repository. Changes that
+belong to wlmaker itself are best contributed upstream. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for details, and
 [code of conduct](CODE_OF_CONDUCT.md) for more.
 
 ## License
 
-Apache 2.0; see [`LICENSE`](LICENSE) for details.
+Apache 2.0, as wlmaker; see [`LICENSE`](LICENSE) for details.
