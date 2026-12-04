@@ -62,12 +62,21 @@ struct _wlmaker_icon_area_t {
     /** Whether mini-windows show a picture of the window (state's
      * `Thumbnails`), with the app's icon in a corner. */
     bool                      thumbnails;
+    /** Whether it shows all windows of the workspace (state's `ShowAll`),
+     * not only the minimized ones. A click then brings a window up. */
+    bool                      show_all;
+    /** With `show_all` and `thumbnails`: Refreshes the open windows' pictures. */
+    struct wl_event_source    *refresh_timer_ptr;
 
     /** Mini-windows, @ref wlmaker_miniwindow_t::dlnode. */
     bs_dllist_t               miniwindows;
 
     /** Listener for @ref wlmtk_root_events_t::window_minimize_changed. */
     struct wl_listener        window_minimize_changed_listener;
+    /** Listener for @ref wlmtk_root_events_t::window_mapped. */
+    struct wl_listener        window_mapped_listener;
+    /** Listener for @ref wlmtk_root_events_t::window_unmapped. */
+    struct wl_listener        window_unmapped_listener;
     /** Listener for @ref wlmtk_root_events_t::workspace_changed. */
     struct wl_listener        workspace_changed_listener;
     /** Listener for wlr_output_layout::events.change. */
@@ -99,6 +108,8 @@ typedef struct {
 
     /** Pending restore, see @ref _wlmaker_miniwindow_restore_idle. */
     struct wl_event_source    *restore_idle_ptr;
+    /** Listener for the window's `state_changed`: Title, workspace, ... */
+    struct wl_listener        state_changed_listener;
 } wlmaker_miniwindow_t;
 
 static wlmaker_miniwindow_t *_wlmaker_miniwindow_create(
@@ -113,7 +124,8 @@ static struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
     int size,
     const char *title_ptr,
     const char *app_id_ptr,
-    bool badge);
+    bool badge,
+    bool dim);
 static struct wlr_buffer *_wlmaker_miniwindow_render_thumbnail(
     wlmaker_miniwindow_t *mw_ptr,
     int max_width,
@@ -131,6 +143,25 @@ static wlmaker_miniwindow_t *_wlmaker_icon_area_find(
     wlmaker_icon_area_t *icon_area_ptr,
     wlmtk_window_t *window_ptr);
 static void _wlmaker_icon_area_sync(wlmaker_icon_area_t *icon_area_ptr);
+static bool _wlmaker_icon_area_wants(
+    wlmaker_icon_area_t *icon_area_ptr,
+    wlmtk_window_t *window_ptr);
+static void _wlmaker_icon_area_update_all(wlmaker_icon_area_t *icon_area_ptr);
+static void _wlmaker_icon_area_update_all_workspace(
+    bs_dllist_node_t *dlnode_ptr,
+    void *ud_ptr);
+static void _wlmaker_icon_area_update_refresh(
+    wlmaker_icon_area_t *icon_area_ptr);
+static int _wlmaker_icon_area_handle_refresh(void *data_ptr);
+static void _wlmaker_icon_area_handle_window_mapped(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_icon_area_handle_window_unmapped(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_miniwindow_handle_state_changed(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
 static void _wlmaker_icon_area_sort(wlmaker_icon_area_t *icon_area_ptr);
 static void _wlmaker_icon_area_apply_style(
     wlmaker_icon_area_t *icon_area_ptr,
@@ -185,6 +216,8 @@ static const bspl_desc_t _wlmaker_icon_area_sort_desc[] = {
                    _wlmaker_icon_area_sorts),
     BSPL_DESC_BOOL("Thumbnails", false, wlmaker_icon_area_t, thumbnails,
                    thumbnails, false),
+    BSPL_DESC_BOOL("ShowAll", false, wlmaker_icon_area_t, show_all,
+                   show_all, false),
     BSPL_DESC_SENTINEL(),
 };
 
@@ -243,6 +276,14 @@ wlmaker_icon_area_t *wlmaker_icon_area_create(
         &icon_area_ptr->window_minimize_changed_listener,
         _wlmaker_icon_area_handle_window_minimize_changed);
     wlmtk_util_connect_listener_signal(
+        &wlmtk_root_events(server_ptr->root_ptr)->window_mapped,
+        &icon_area_ptr->window_mapped_listener,
+        _wlmaker_icon_area_handle_window_mapped);
+    wlmtk_util_connect_listener_signal(
+        &wlmtk_root_events(server_ptr->root_ptr)->window_unmapped,
+        &icon_area_ptr->window_unmapped_listener,
+        _wlmaker_icon_area_handle_window_unmapped);
+    wlmtk_util_connect_listener_signal(
         &wlmtk_root_events(server_ptr->root_ptr)->workspace_changed,
         &icon_area_ptr->workspace_changed_listener,
         _wlmaker_icon_area_handle_workspace_changed);
@@ -276,14 +317,22 @@ bool wlmaker_icon_area_set_state(
         bs_log(BS_WARNING, "Invalid 'IconArea' dict in state, ignoring.");
     }
     bool thumbnails = icon_area_ptr->thumbnails;
+    bool show_all = icon_area_ptr->show_all;
     icon_area_ptr->sort = 0;
     icon_area_ptr->thumbnails = false;
+    icon_area_ptr->show_all = false;
     if (NULL != dict_ptr &&
         !bspl_decode_dict(dict_ptr, _wlmaker_icon_area_sort_desc, icon_area_ptr)) {
         icon_area_ptr->sort = 0;
         icon_area_ptr->thumbnails = false;
+        icon_area_ptr->show_all = false;
     }
-    if (thumbnails != icon_area_ptr->thumbnails) {
+    if (show_all != icon_area_ptr->show_all) {
+        _wlmaker_icon_area_update_all(icon_area_ptr);
+    }
+    _wlmaker_icon_area_update_refresh(icon_area_ptr);
+    if (thumbnails != icon_area_ptr->thumbnails ||
+        show_all != icon_area_ptr->show_all) {
         for (bs_dllist_node_t *dlnode_ptr = icon_area_ptr->miniwindows.head_ptr;
              NULL != dlnode_ptr;
              dlnode_ptr = dlnode_ptr->next_ptr) {
@@ -321,6 +370,12 @@ void wlmaker_icon_area_destroy(wlmaker_icon_area_t *icon_area_ptr)
     wlmtk_util_disconnect_listener(&icon_area_ptr->workspace_changed_listener);
     wlmtk_util_disconnect_listener(
         &icon_area_ptr->window_minimize_changed_listener);
+    wlmtk_util_disconnect_listener(&icon_area_ptr->window_mapped_listener);
+    wlmtk_util_disconnect_listener(&icon_area_ptr->window_unmapped_listener);
+    if (NULL != icon_area_ptr->refresh_timer_ptr) {
+        wl_event_source_remove(icon_area_ptr->refresh_timer_ptr);
+        icon_area_ptr->refresh_timer_ptr = NULL;
+    }
 
     bs_dllist_node_t *dlnode_ptr;
     while (NULL != (dlnode_ptr = icon_area_ptr->miniwindows.head_ptr)) {
@@ -380,6 +435,10 @@ wlmaker_miniwindow_t *_wlmaker_miniwindow_create(
         &mw_ptr->super_tile, wlmtk_buffer_element(&mw_ptr->content_buffer));
     wlmtk_tile_set_overlay(
         &mw_ptr->super_tile, wlmtk_buffer_element(&mw_ptr->overlay_buffer));
+    wlmtk_util_connect_listener_signal(
+        &wlmtk_window_events(window_ptr)->state_changed,
+        &mw_ptr->state_changed_listener,
+        _wlmaker_miniwindow_handle_state_changed);
     bs_log(BS_INFO, "Created mini-window %p for window %p (%s)", mw_ptr,
            window_ptr, wlmtk_window_get_app_id(window_ptr));
     return mw_ptr;
@@ -390,6 +449,7 @@ wlmaker_miniwindow_t *_wlmaker_miniwindow_create(
 void _wlmaker_miniwindow_destroy(wlmaker_miniwindow_t *mw_ptr)
 {
     wlmaker_icon_area_t *icon_area_ptr = mw_ptr->icon_area_ptr;
+    wlmtk_util_disconnect_listener(&mw_ptr->state_changed_listener);
     if (NULL != mw_ptr->restore_idle_ptr) {
         wl_event_source_remove(mw_ptr->restore_idle_ptr);
         mw_ptr->restore_idle_ptr = NULL;
@@ -451,7 +511,10 @@ void _wlmaker_miniwindow_redraw(wlmaker_miniwindow_t *mw_ptr)
         mw_ptr->super_tile.style.size,
         wlmtk_window_get_title(mw_ptr->window_ptr),
         thumbnail ? wlmtk_window_get_app_id(mw_ptr->window_ptr) : NULL,
-        thumbnail);
+        thumbnail,
+        // Among open windows, the minimized ones' titles are grey.
+        mw_ptr->icon_area_ptr->show_all &&
+        wlmtk_window_is_minimized(mw_ptr->window_ptr));
     if (NULL != wlr_buffer_ptr) {
         wlmtk_buffer_set(&mw_ptr->overlay_buffer, wlr_buffer_ptr);
         wlr_buffer_drop(wlr_buffer_ptr);
@@ -528,13 +591,15 @@ struct wlr_buffer *_wlmaker_miniwindow_create_content(
 /* ------------------------------------------------------------------------- */
 /**
  * Draws the title bar along the tile's top, with the (truncated) title. With
- * `badge`: The app's icon in the bottom right corner, over a thumbnail.
+ * `badge`: The app's icon in the bottom right corner, over a thumbnail. With
+ * `dim`: The title in grey.
  */
 struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
     int s,
     const char *title_ptr,
     const char *app_id_ptr,
-    bool badge)
+    bool badge,
+    bool dim)
 {
     struct wlr_buffer *wlr_buffer_ptr = bs_gfxbuf_create_wlr_buffer(s, s);
     if (NULL == wlr_buffer_ptr) return NULL;
@@ -569,7 +634,7 @@ struct wlr_buffer *_wlmaker_miniwindow_create_overlay(
         cairo_text_extents(cairo_ptr, text, &extents);
     }
 
-    cairo_set_source_argb8888(cairo_ptr, 0xffffffff);
+    cairo_set_source_argb8888(cairo_ptr, dim ? 0xff8c8c8c : 0xffffffff);
     cairo_move_to(cairo_ptr, 2.0 * s / 64.0, bar - 3.0 * s / 64.0);
     cairo_show_text(cairo_ptr, text);
 
@@ -637,12 +702,33 @@ bool _wlmaker_miniwindow_pointer_button(
         element_ptr, wlmaker_miniwindow_t,
         super_tile.super_container.super_element);
 
-    // Double-click restores, as in Window Maker.
-    if (BTN_LEFT != button_event_ptr->button ||
-        WLMTK_BUTTON_DOUBLE_CLICK != button_event_ptr->type) return true;
+    // Showing all windows: A click brings the window up (restores it), or
+    // minimizes it if it's the active one, as on a taskbar.
+    if (mw_ptr->icon_area_ptr->show_all) {
+        if (BTN_LEFT != button_event_ptr->button ||
+            WLMTK_BUTTON_CLICK != button_event_ptr->type) return true;
+        wlmtk_workspace_t *workspace_ptr = wlmtk_window_get_workspace(
+            mw_ptr->window_ptr);
+        if (NULL != workspace_ptr &&
+            !wlmtk_window_is_minimized(mw_ptr->window_ptr)) {
+            if (wlmtk_workspace_get_activated_window(workspace_ptr) ==
+                mw_ptr->window_ptr) {
+                wlmtk_window_request_minimize(mw_ptr->window_ptr);
+            } else {
+                wlmtk_workspace_raise_window(workspace_ptr, mw_ptr->window_ptr);
+                wlmtk_workspace_activate_window(
+                    workspace_ptr, mw_ptr->window_ptr);
+            }
+            return true;
+        }
+    } else if (BTN_LEFT != button_event_ptr->button ||
+               WLMTK_BUTTON_DOUBLE_CLICK != button_event_ptr->type) {
+        // Double-click restores, as in Window Maker.
+        return true;
+    }
 
-    // Restoring destroys this mini-window (see window_minimize_changed), so
-    // it must not happen while the toolkit is still dispatching this event.
+    // Restoring may destroy this mini-window (see window_minimize_changed),
+    // so it must not happen while the toolkit is still dispatching this event.
     if (NULL == mw_ptr->restore_idle_ptr) {
         mw_ptr->restore_idle_ptr = wl_event_loop_add_idle(
             wl_display_get_event_loop(
@@ -806,6 +892,142 @@ void _wlmaker_icon_area_attach(wlmaker_icon_area_t *icon_area_ptr)
 }
 
 /* ------------------------------------------------------------------------- */
+/** Whether the window gets a mini-window: Minimized, or any when showing all. */
+bool _wlmaker_icon_area_wants(
+    wlmaker_icon_area_t *icon_area_ptr,
+    wlmtk_window_t *window_ptr)
+{
+    if (NULL == wlmtk_window_get_workspace(window_ptr)) return false;
+    if (wlmtk_window_is_minimized(window_ptr)) return true;
+    return icon_area_ptr->show_all &&
+        wlmtk_window_is_iconifiable(window_ptr) &&
+        !(wlmtk_window_get_attributes(window_ptr) &
+          (WLMTK_WINDOW_ATTR_SKIP_SWITCHER | WLMTK_WINDOW_ATTR_NO_FOCUS));
+}
+
+/* ------------------------------------------------------------------------- */
+/** Adds or removes mini-windows of open windows, as `show_all` says. */
+void _wlmaker_icon_area_update_all(wlmaker_icon_area_t *icon_area_ptr)
+{
+    bs_dllist_node_t *dlnode_ptr = icon_area_ptr->miniwindows.head_ptr;
+    while (NULL != dlnode_ptr) {
+        wlmaker_miniwindow_t *mw_ptr = BS_CONTAINER_OF(
+            dlnode_ptr, wlmaker_miniwindow_t, dlnode);
+        dlnode_ptr = dlnode_ptr->next_ptr;
+        if (!_wlmaker_icon_area_wants(icon_area_ptr, mw_ptr->window_ptr)) {
+            _wlmaker_miniwindow_destroy(mw_ptr);
+        }
+    }
+    wlmtk_root_for_each_workspace(
+        icon_area_ptr->server_ptr->root_ptr,
+        _wlmaker_icon_area_update_all_workspace,
+        icon_area_ptr);
+    _wlmaker_icon_area_sync(icon_area_ptr);
+}
+
+/* ------------------------------------------------------------------------- */
+/** For @ref _wlmaker_icon_area_update_all: Mini-windows a workspace's windows. */
+void _wlmaker_icon_area_update_all_workspace(
+    bs_dllist_node_t *dlnode_ptr,
+    void *ud_ptr)
+{
+    wlmaker_icon_area_t *icon_area_ptr = ud_ptr;
+    wlmtk_workspace_t *workspace_ptr = wlmtk_workspace_from_dlnode(dlnode_ptr);
+    for (bs_dllist_node_t *wdlnode_ptr =
+             wlmtk_workspace_get_windows_dllist(workspace_ptr)->head_ptr;
+         NULL != wdlnode_ptr;
+         wdlnode_ptr = wdlnode_ptr->next_ptr) {
+        wlmtk_window_t *window_ptr = wlmtk_window_from_dlnode(wdlnode_ptr);
+        if (_wlmaker_icon_area_wants(icon_area_ptr, window_ptr) &&
+            NULL == _wlmaker_icon_area_find(icon_area_ptr, window_ptr)) {
+            _wlmaker_miniwindow_create(icon_area_ptr, window_ptr);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/** Runs the pictures' refresh timer while open windows show pictures. */
+void _wlmaker_icon_area_update_refresh(wlmaker_icon_area_t *icon_area_ptr)
+{
+    bool want = icon_area_ptr->show_all && icon_area_ptr->thumbnails;
+    if (want && NULL == icon_area_ptr->refresh_timer_ptr) {
+        icon_area_ptr->refresh_timer_ptr = wl_event_loop_add_timer(
+            wl_display_get_event_loop(icon_area_ptr->server_ptr->wl_display_ptr),
+            _wlmaker_icon_area_handle_refresh, icon_area_ptr);
+        if (NULL != icon_area_ptr->refresh_timer_ptr) {
+            wl_event_source_timer_update(icon_area_ptr->refresh_timer_ptr, 2000);
+        }
+    } else if (!want && NULL != icon_area_ptr->refresh_timer_ptr) {
+        wl_event_source_remove(icon_area_ptr->refresh_timer_ptr);
+        icon_area_ptr->refresh_timer_ptr = NULL;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/** Timer: Re-draws the open windows' pictures shown, every 2 seconds. */
+int _wlmaker_icon_area_handle_refresh(void *data_ptr)
+{
+    wlmaker_icon_area_t *icon_area_ptr = data_ptr;
+    for (bs_dllist_node_t *dlnode_ptr = icon_area_ptr->miniwindows.head_ptr;
+         NULL != dlnode_ptr;
+         dlnode_ptr = dlnode_ptr->next_ptr) {
+        wlmaker_miniwindow_t *mw_ptr = BS_CONTAINER_OF(
+            dlnode_ptr, wlmaker_miniwindow_t, dlnode);
+        if (mw_ptr->docked && !wlmtk_window_is_minimized(mw_ptr->window_ptr)) {
+            _wlmaker_miniwindow_redraw(mw_ptr);
+        }
+    }
+    wl_event_source_timer_update(icon_area_ptr->refresh_timer_ptr, 2000);
+    return 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/** A window was mapped: Its mini-window, if showing all. */
+void _wlmaker_icon_area_handle_window_mapped(
+    struct wl_listener *listener_ptr,
+    void *data_ptr)
+{
+    wlmaker_icon_area_t *icon_area_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_icon_area_t, window_mapped_listener);
+    wlmtk_window_t *window_ptr = data_ptr;
+    if (_wlmaker_icon_area_wants(icon_area_ptr, window_ptr) &&
+        NULL == _wlmaker_icon_area_find(icon_area_ptr, window_ptr)) {
+        _wlmaker_miniwindow_create(icon_area_ptr, window_ptr);
+        _wlmaker_icon_area_sync(icon_area_ptr);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/** A window was unmapped: Its mini-window goes. */
+void _wlmaker_icon_area_handle_window_unmapped(
+    struct wl_listener *listener_ptr,
+    void *data_ptr)
+{
+    wlmaker_icon_area_t *icon_area_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_icon_area_t, window_unmapped_listener);
+    wlmaker_miniwindow_t *mw_ptr = _wlmaker_icon_area_find(
+        icon_area_ptr, data_ptr);
+    if (NULL == mw_ptr) return;
+    _wlmaker_miniwindow_destroy(mw_ptr);
+    _wlmaker_icon_area_sync(icon_area_ptr);
+}
+
+/* ------------------------------------------------------------------------- */
+/** The window's title, app ID or workspace changed: Re-draw, re-sync. */
+void _wlmaker_miniwindow_handle_state_changed(
+    struct wl_listener *listener_ptr,
+    __UNUSED__ void *data_ptr)
+{
+    wlmaker_miniwindow_t *mw_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_miniwindow_t, state_changed_listener);
+    // Leaving its workspace (eg. being unmapped): Not drawn any more.
+    if (NULL != wlmtk_window_get_workspace(mw_ptr->window_ptr)) {
+        _wlmaker_miniwindow_redraw(mw_ptr);
+    }
+    _wlmaker_icon_area_sync(mw_ptr->icon_area_ptr);
+}
+
+/* ------------------------------------------------------------------------- */
 /** Creates or destroys the window's mini-window. */
 void _wlmaker_icon_area_handle_window_minimize_changed(
     struct wl_listener *listener_ptr,
@@ -817,9 +1039,11 @@ void _wlmaker_icon_area_handle_window_minimize_changed(
 
     wlmaker_miniwindow_t *mw_ptr = _wlmaker_icon_area_find(
         icon_area_ptr, window_ptr);
-    if (wlmtk_window_is_minimized(window_ptr)) {
+    if (_wlmaker_icon_area_wants(icon_area_ptr, window_ptr)) {
         if (NULL == mw_ptr) {
             _wlmaker_miniwindow_create(icon_area_ptr, window_ptr);
+        } else {
+            _wlmaker_miniwindow_redraw(mw_ptr);   // Minimized, or not.
         }
     } else if (NULL != mw_ptr) {
         _wlmaker_miniwindow_destroy(mw_ptr);
