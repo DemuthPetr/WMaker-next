@@ -110,6 +110,16 @@ struct _wlmaker_server_t {
     struct wlr_data_device_manager *wlr_data_device_manager_ptr;
     /** Listener to approve clipboard selection requests. */
     struct wl_listener        request_set_selection_listener;
+    /** Listener to approve a client's drag & drop (request_start_drag). */
+    struct wl_listener        request_start_drag_listener;
+    /** Listener for a drag that started: Shows its icon. */
+    struct wl_listener        start_drag_listener;
+    /** The drag's icon, atop everything, following the pointer. Or NULL. */
+    struct wlr_scene_tree     *drag_icon_tree_ptr;
+    /** Listener for the drag's `destroy`: Removes the icon. */
+    struct wl_listener        drag_destroy_listener;
+    /** Listener for cursor moves, while dragging: Moves the icon. */
+    struct wl_listener        drag_cursor_listener;
     /** Provides the primary selection protocol for middle-click paste. */
     struct wlr_primary_selection_v1_device_manager
         *wlr_primary_selection_v1_device_manager_ptr;

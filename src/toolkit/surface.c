@@ -29,6 +29,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #undef WLR_USE_UNSTABLE
@@ -770,8 +771,9 @@ void _wlmtk_surface_handle_element_pointer_leave(
     wlmtk_surface_t *surface_ptr = BS_CONTAINER_OF(
         listener_ptr, wlmtk_surface_t, element_pointer_leave_listener);
 
-    // Guard clause.
+    // Guard clause. (While dragging, the drag has the pointer focus.)
     if (NULL == surface_ptr->wlr_seat_ptr) return;
+    if (NULL != surface_ptr->wlr_seat_ptr->drag) return;
 
     // If the current surface's parent is our surface: clear it.
     struct wlr_surface *focused_wlr_surface_ptr =
@@ -845,6 +847,12 @@ bool _wlmtk_surface_focus_pointer(
         wlr_scene_surface_try_from_buffer(wlr_scene_buffer_ptr);
     if (NULL == wlr_scene_surface_ptr) return false;
 
+    // Drag & drop: The cursor passes the pointer to the drag, wherever it
+    // is. The toolkit's idea of the pointer (with the surface the drag
+    // started in) must not take it back.
+    if (NULL != surface_ptr->wlr_seat_ptr && NULL != surface_ptr->wlr_seat_ptr->drag) {
+        return true;
+    }
     if (NULL != surface_ptr->wlr_seat_ptr) {
         wlr_seat_pointer_notify_enter(
             surface_ptr->wlr_seat_ptr,

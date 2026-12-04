@@ -33,10 +33,12 @@
 #define WLR_USE_UNSTABLE
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #undef WLR_USE_UNSTABLE
@@ -502,6 +504,14 @@ void _wlmim_cursor_handle_button(
         }
     }
 
+    // Drag & drop: The seat's drag grab takes the buttons, wherever the
+    // pointer is (the release drops, or cancels). Clients have no pointer
+    // focus meanwhile, so the toolkit wouldn't pass them on.
+    if (NULL != cursor_ptr->wlr_seat_ptr->drag) {
+        wlr_seat_pointer_notify_button(
+            cursor_ptr->wlr_seat_ptr, ev.time_msec, ev.button, ev.state);
+    }
+
     wlmtk_root_pointer_button(cursor_ptr->root_ptr, &ev, modifiers);
 
     if (_wlmim_input_trace) {
@@ -626,6 +636,33 @@ void _wlmim_cursor_process_motion(
     wl_signal_emit_mutable(
         &wlmim_events(cursor_ptr->input_manager_ptr)->cursor_position_updated,
         cursor_ptr->wlr_cursor_ptr);
+
+    // Drag & drop: The drag goes to the client surface under the pointer.
+    // (The toolkit would keep the pointer with the surface the drag started
+    // in, as for a press.) Through the seat's grab: The drag takes it.
+    if (NULL != cursor_ptr->wlr_seat_ptr->drag) {
+        struct wlr_scene_node *root_node_ptr = wlmtk_root_element(
+            cursor_ptr->root_ptr)->wlr_scene_node_ptr;
+        double sx, sy;
+        struct wlr_scene_node *node_ptr = NULL == root_node_ptr ? NULL :
+            wlr_scene_node_at(root_node_ptr,
+                              cursor_ptr->wlr_cursor_ptr->x,
+                              cursor_ptr->wlr_cursor_ptr->y, &sx, &sy);
+        struct wlr_scene_surface *scene_surface_ptr = NULL;
+        if (NULL != node_ptr && WLR_SCENE_NODE_BUFFER == node_ptr->type) {
+            scene_surface_ptr = wlr_scene_surface_try_from_buffer(
+                wlr_scene_buffer_from_node(node_ptr));
+        }
+        if (NULL != scene_surface_ptr) {
+            wlr_seat_pointer_notify_enter(cursor_ptr->wlr_seat_ptr,
+                                          scene_surface_ptr->surface, sx, sy);
+            wlr_seat_pointer_notify_motion(cursor_ptr->wlr_seat_ptr,
+                                           time_msec, sx, sy);
+        } else {
+            wlr_seat_pointer_notify_clear_focus(cursor_ptr->wlr_seat_ptr);
+        }
+        return;
+    }
 
     // TODO(kaeser@gubbe.ch): also make this an event-based callback.
     if (!wlmtk_root_pointer_motion(

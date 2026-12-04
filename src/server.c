@@ -21,6 +21,7 @@
 
 #include "server.h"
 
+#include <inttypes.h>
 #include <libbase/libbase.h>
 #include <libbase/plist.h>
 #include <linux/input-event-codes.h>
@@ -67,6 +68,18 @@ static void _wlmaker_server_handle_input_activity(
     struct wl_listener *listener_ptr,
     void *data_ptr);
 static void _wlmaker_server_handle_deactivate_task_list(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_server_handle_request_start_drag(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_server_handle_start_drag(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_server_handle_drag_destroy(
+    struct wl_listener *listener_ptr,
+    void *data_ptr);
+static void _wlmaker_server_handle_drag_cursor(
     struct wl_listener *listener_ptr,
     void *data_ptr);
 static void handle_request_set_selection(
@@ -273,6 +286,16 @@ wlmaker_server_t *wlmaker_server_create(
         &server_ptr->wlr_seat_ptr->events.request_set_primary_selection,
         &server_ptr->request_set_primary_selection_listener,
         handle_request_set_primary_selection);
+    // Drag & drop between clients (wl_data_device): Approve, and show the
+    // drag icon. The seat's pointer grab then routes the pointer to it.
+    wlmtk_util_connect_listener_signal(
+        &server_ptr->wlr_seat_ptr->events.request_start_drag,
+        &server_ptr->request_start_drag_listener,
+        _wlmaker_server_handle_request_start_drag);
+    wlmtk_util_connect_listener_signal(
+        &server_ptr->wlr_seat_ptr->events.start_drag,
+        &server_ptr->start_drag_listener,
+        _wlmaker_server_handle_start_drag);
 
     server_ptr->xdg_shell_ptr = wlmaker_xdg_shell_create(server_ptr);
     if (NULL == server_ptr->xdg_shell_ptr) {
@@ -448,6 +471,10 @@ void wlmaker_server_destroy(wlmaker_server_t *server_ptr)
         &server_ptr->xdg_activation_request_activate_listener);
     wlmtk_util_disconnect_listener(&server_ptr->new_virtual_pointer_listener);
     wlmtk_util_disconnect_listener(&server_ptr->new_virtual_keyboard_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->drag_cursor_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->drag_destroy_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->start_drag_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->request_start_drag_listener);
 
     if (NULL != server_ptr->layer_shell_ptr) {
         wlmaker_layer_shell_destroy(server_ptr->layer_shell_ptr);
@@ -635,6 +662,103 @@ void handle_request_set_selection(
 
     wlr_seat_set_selection(
         server_ptr->wlr_seat_ptr, event_ptr->source, event_ptr->serial);
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * Approves a client's request to start a drag (drag & drop), if it holds the
+ * pointer button it says it does. Otherwise, cancels it.
+ *
+ * @param listener_ptr
+ * @param data_ptr            Points to a struct
+ *                            wlr_seat_request_start_drag_event.
+ */
+void _wlmaker_server_handle_request_start_drag(
+    struct wl_listener *listener_ptr,
+    void *data_ptr)
+{
+    wlmaker_server_t *server_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_server_t, request_start_drag_listener);
+    struct wlr_seat_request_start_drag_event *event_ptr = data_ptr;
+
+    if (wlr_seat_validate_pointer_grab_serial(
+            server_ptr->wlr_seat_ptr, event_ptr->origin, event_ptr->serial)) {
+        wlr_seat_start_pointer_drag(
+            server_ptr->wlr_seat_ptr, event_ptr->drag, event_ptr->serial);
+        return;
+    }
+    bs_log(BS_INFO, "Drag request with invalid serial %"PRIu32", ignored.",
+           event_ptr->serial);
+    if (NULL != event_ptr->drag->source) {
+        wlr_data_source_destroy(event_ptr->drag->source);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/**
+ * A drag started: Shows its icon (if any) atop everything, at the pointer.
+ *
+ * @param listener_ptr
+ * @param data_ptr            Points to the struct wlr_drag.
+ */
+void _wlmaker_server_handle_start_drag(
+    struct wl_listener *listener_ptr,
+    void *data_ptr)
+{
+    wlmaker_server_t *server_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_server_t, start_drag_listener);
+    struct wlr_drag *wlr_drag_ptr = data_ptr;
+
+    wlmtk_util_connect_listener_signal(
+        &wlr_drag_ptr->events.destroy,
+        &server_ptr->drag_destroy_listener,
+        _wlmaker_server_handle_drag_destroy);
+    if (NULL == wlr_drag_ptr->icon) return;
+
+    server_ptr->drag_icon_tree_ptr = wlr_scene_tree_create(
+        &server_ptr->wlr_scene_ptr->tree);
+    if (NULL == server_ptr->drag_icon_tree_ptr) return;
+    wlr_scene_drag_icon_create(server_ptr->drag_icon_tree_ptr,
+                               wlr_drag_ptr->icon);
+    wlr_scene_node_raise_to_top(&server_ptr->drag_icon_tree_ptr->node);
+    struct wlr_cursor *wlr_cursor_ptr = wlmim_wlr_cursor(
+        server_ptr->input_manager_ptr);
+    wlr_scene_node_set_position(&server_ptr->drag_icon_tree_ptr->node,
+                                wlr_cursor_ptr->x, wlr_cursor_ptr->y);
+    wlmtk_util_connect_listener_signal(
+        &wlmim_events(server_ptr->input_manager_ptr)->cursor_position_updated,
+        &server_ptr->drag_cursor_listener,
+        _wlmaker_server_handle_drag_cursor);
+}
+
+/* ------------------------------------------------------------------------- */
+/** The drag ended (dropped or cancelled): Removes its icon. */
+void _wlmaker_server_handle_drag_destroy(
+    struct wl_listener *listener_ptr,
+    __UNUSED__ void *data_ptr)
+{
+    wlmaker_server_t *server_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_server_t, drag_destroy_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->drag_destroy_listener);
+    wlmtk_util_disconnect_listener(&server_ptr->drag_cursor_listener);
+    if (NULL != server_ptr->drag_icon_tree_ptr) {
+        wlr_scene_node_destroy(&server_ptr->drag_icon_tree_ptr->node);
+        server_ptr->drag_icon_tree_ptr = NULL;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/** The pointer moved, while dragging: The icon follows. */
+void _wlmaker_server_handle_drag_cursor(
+    struct wl_listener *listener_ptr,
+    void *data_ptr)
+{
+    wlmaker_server_t *server_ptr = BS_CONTAINER_OF(
+        listener_ptr, wlmaker_server_t, drag_cursor_listener);
+    struct wlr_cursor *wlr_cursor_ptr = data_ptr;
+    if (NULL == server_ptr->drag_icon_tree_ptr) return;
+    wlr_scene_node_set_position(&server_ptr->drag_icon_tree_ptr->node,
+                                wlr_cursor_ptr->x, wlr_cursor_ptr->y);
 }
 
 /* ------------------------------------------------------------------------- */
